@@ -1,81 +1,80 @@
 import logging
-import smtplib
-from email.message import EmailMessage
 from decimal import Decimal
+
+import resend
+
 from app.core.config import settings
 
 
 logger = logging.getLogger(__name__)
 
 
+# ============================================================
+# RESEND CONFIGURATION
+# ============================================================
+
+def _configure_resend() -> bool:
+    """
+    Configure the Resend API key.
+
+    Returns True when Resend is configured correctly.
+    """
+
+    if not settings.email_enabled:
+        logger.warning("Email sending is disabled.")
+        return False
+
+    if not settings.resend_api_key:
+        logger.error("RESEND_API_KEY is not configured.")
+        return False
+
+    resend.api_key = settings.resend_api_key
+
+    return True
+
+
+# ============================================================
+# BASE EMAIL SENDER
+# ============================================================
+
 def send_email(
     to_email: str,
     subject: str,
     body: str,
 ) -> bool:
+    """
+    Send a plain-text email through Resend.
 
-    if not settings.email_enabled:
-        logger.warning(
-            "Email sending is disabled."
-        )
+    Returns:
+        True  -> email sent successfully
+        False -> email could not be sent
+    """
+
+    if not _configure_resend():
         return False
 
-    if not settings.smtp_host:
-        logger.error(
-            "SMTP_HOST is not configured."
-        )
+    if not to_email:
+        logger.error("Cannot send email: recipient email is empty.")
         return False
 
-    if not settings.smtp_username:
-        logger.error(
-            "SMTP_USERNAME is not configured."
-        )
+    if not settings.email_from:
+        logger.error("EMAIL_FROM is not configured.")
         return False
-
-    if not settings.smtp_password:
-        logger.error(
-            "SMTP_PASSWORD is not configured."
-        )
-        return False
-
-    if not settings.smtp_from_email:
-        logger.error(
-            "SMTP_FROM_EMAIL is not configured."
-        )
-        return False
-
-    message = EmailMessage()
-
-    message["From"] = (
-        f"{settings.smtp_from_name} "
-        f"<{settings.smtp_from_email}>"
-    )
-
-    message["To"] = to_email
-    message["Subject"] = subject
-
-    message.set_content(body)
 
     try:
-        with smtplib.SMTP(
-            settings.smtp_host,
-            settings.smtp_port,
-            timeout=20,
-        ) as server:
-
-            if settings.smtp_use_tls:
-                server.starttls()
-
-            server.login(
-                settings.smtp_username,
-                settings.smtp_password,
-            )
-
-            server.send_message(message)
+        response = resend.Emails.send(
+            {
+                "from": settings.email_from,
+                "to": [to_email],
+                "subject": subject,
+                "text": body,
+            }
+        )
 
         logger.info(
-            "Email sent successfully to %s",
+            "Email sent successfully to %s. Resend response: %s",
             to_email,
+            response,
         )
 
         return True
@@ -88,11 +87,15 @@ def send_email(
 
         return False
 
+
+# ============================================================
+# PASSWORD RESET
+# ============================================================
+
 def send_password_reset_email(
     to_email: str,
     reset_token: str,
 ) -> bool:
-
     reset_url = (
         f"{settings.frontend_url}"
         f"/reset-password?token={reset_token}"
@@ -123,6 +126,7 @@ PayNova
         body=body,
     )
 
+
 # ============================================================
 # TRANSACTION EMAILS
 # ============================================================
@@ -135,9 +139,6 @@ def send_transaction_email(
     description: str | None = None,
     balance_after=None,
 ) -> bool:
-    """
-    Send an email whenever a wallet transaction occurs.
-    """
 
     subject = "PayNova Transaction Notification"
 
@@ -150,7 +151,7 @@ Transaction Type:
 {transaction_type}
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Transaction Reference:
 {transaction_reference}
@@ -165,7 +166,7 @@ Description:
     if balance_after is not None:
         body += f"""
 Available Balance After Transaction:
-₦{balance_after}
+₦{Decimal(str(balance_after)):,.2f}
 """
 
     body += """
@@ -201,7 +202,7 @@ Hello,
 Your PayNova deposit request has been submitted successfully.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Deposit Reference:
 {deposit_reference}
@@ -241,7 +242,7 @@ Hello,
 Your PayNova deposit has been approved.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Deposit Reference:
 {deposit_reference}
@@ -254,7 +255,7 @@ APPROVED
         body += f"""
 Your new available balance is:
 
-₦{balance_after}
+₦{Decimal(str(balance_after)):,.2f}
 """
 
     body += """
@@ -292,7 +293,7 @@ Unfortunately, your PayNova deposit request has been
 rejected.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Deposit Reference:
 {deposit_reference}
@@ -334,7 +335,7 @@ Hello,
 Your PayNova withdrawal request has been submitted.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Withdrawal Reference:
 {withdrawal_reference}
@@ -372,7 +373,7 @@ Hello,
 Your PayNova withdrawal request has been approved.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Withdrawal Reference:
 {withdrawal_reference}
@@ -411,7 +412,7 @@ Hello,
 Your PayNova withdrawal request has been rejected.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Withdrawal Reference:
 {withdrawal_reference}
@@ -453,7 +454,7 @@ Hello,
 Your PayNova withdrawal has been processed successfully.
 
 Amount:
-₦{amount}
+₦{Decimal(str(amount)):,.2f}
 
 Withdrawal Reference:
 {withdrawal_reference}
@@ -470,6 +471,11 @@ PayNova
         body=body,
     )
 
+
+# ============================================================
+# WITHDRAWAL COMPLETED
+# ============================================================
+
 def send_withdrawal_completed_email(
     to_email: str,
     amount,
@@ -485,8 +491,11 @@ Your PayNova withdrawal has been completed successfully.
 
 Withdrawal Details
 ------------------
-Reference: {withdrawal_reference}
-Amount: ₦{Decimal(str(amount)):,.2f}
+Reference:
+{withdrawal_reference}
+
+Amount:
+₦{Decimal(str(amount)):,.2f}
 
 The withdrawal has been processed and the funds have
 been sent to your registered withdrawal account.
@@ -656,6 +665,7 @@ PayNova
         body=body,
     )
 
+
 # ============================================================
 # ACCOUNT WELCOME
 # ============================================================
@@ -664,6 +674,7 @@ def send_welcome_email(
     to_email: str,
     first_name: str,
 ) -> bool:
+
     subject = "Welcome to PayNova"
 
     body = f"""
@@ -697,6 +708,7 @@ PayNova
 def send_password_changed_email(
     to_email: str,
 ) -> bool:
+
     subject = "Your PayNova Password Was Changed"
 
     body = """
@@ -726,6 +738,7 @@ PayNova
 def send_login_alert_email(
     to_email: str,
 ) -> bool:
+
     subject = "New PayNova Login"
 
     body = """
@@ -748,6 +761,7 @@ PayNova
         body=body,
     )
 
+
 # ============================================================
 # REFERRAL REWARD
 # ============================================================
@@ -757,6 +771,7 @@ def send_referral_reward_email(
     amount,
     referred_user_id: int,
 ) -> bool:
+
     subject = "You Earned a PayNova Referral Reward"
 
     body = f"""
@@ -791,6 +806,7 @@ PayNova
         body=body,
     )
 
+
 # ============================================================
 # TASK ACCESS PURCHASE
 # ============================================================
@@ -800,6 +816,7 @@ def send_task_access_email(
     amount,
     access_id: int,
 ) -> bool:
+
     subject = "PayNova Task Access Activated"
 
     body = f"""
@@ -840,6 +857,7 @@ def send_task_claimed_email(
     task_id: int,
     task_title: str,
 ) -> bool:
+
     subject = "PayNova Task Claimed"
 
     body = f"""
@@ -880,6 +898,7 @@ def send_task_submitted_email(
     task_id: int,
     task_title: str,
 ) -> bool:
+
     subject = "PayNova Task Submitted"
 
     body = f"""
@@ -921,6 +940,7 @@ def send_task_approved_email(
     task_title: str,
     reward,
 ) -> bool:
+
     subject = "Your PayNova Task Was Approved"
 
     body = f"""
@@ -967,6 +987,7 @@ def send_task_rejected_email(
     task_title: str,
     reason: str,
 ) -> bool:
+
     subject = "Your PayNova Task Was Rejected"
 
     body = f"""
@@ -996,6 +1017,242 @@ PayNova
 
     return send_email(
         to_email=to_email,
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# EMAIL VERIFICATION
+# ============================================================
+
+def send_verification_email(
+    to_email: str,
+    verification_code: str,
+) -> bool:
+
+    subject = "Your PayNova Verification Code"
+
+    body = f"""
+Hello,
+
+Welcome to PayNova.
+
+Use the verification code below to verify your email
+address:
+
+{verification_code}
+
+This code is required to activate your PayNova account.
+
+For your security, never share this code with anyone.
+
+If you did not create a PayNova account, you can safely
+ignore this email.
+
+PayNova
+"""
+
+    return send_email(
+        to_email=to_email,
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# ADMIN ALERT
+# ============================================================
+
+def send_admin_alert(
+    subject: str,
+    body: str,
+) -> bool:
+    """
+    Send an administrative alert to the configured
+    PayNova administrator email.
+    """
+
+    if not settings.admin_email:
+        logger.warning(
+            "ADMIN_EMAIL is not configured. "
+            "Admin alert was not sent."
+        )
+        return False
+
+    return send_email(
+        to_email=settings.admin_email,
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# ADMIN DEPOSIT ALERT
+# ============================================================
+
+def send_admin_deposit_alert(
+    user_id: int,
+    user_email: str,
+    amount,
+    deposit_reference: str,
+) -> bool:
+
+    subject = "PayNova Admin Alert — New Deposit"
+
+    body = f"""
+PayNova Admin Alert
+
+A new deposit has been submitted.
+
+User ID:
+#{user_id}
+
+User Email:
+{user_email}
+
+Amount:
+₦{Decimal(str(amount)):,.2f}
+
+Deposit Reference:
+{deposit_reference}
+
+Status:
+PENDING
+
+Please review the deposit from the PayNova admin panel.
+
+PayNova
+"""
+
+    return send_admin_alert(
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# ADMIN WITHDRAWAL ALERT
+# ============================================================
+
+def send_admin_withdrawal_alert(
+    user_id: int,
+    user_email: str,
+    amount,
+    withdrawal_reference: str,
+) -> bool:
+
+    subject = "PayNova Admin Alert — New Withdrawal"
+
+    body = f"""
+PayNova Admin Alert
+
+A new withdrawal request has been submitted.
+
+User ID:
+#{user_id}
+
+User Email:
+{user_email}
+
+Amount:
+₦{Decimal(str(amount)):,.2f}
+
+Withdrawal Reference:
+{withdrawal_reference}
+
+Status:
+PENDING
+
+Please review the withdrawal from the PayNova admin panel.
+
+PayNova
+"""
+
+    return send_admin_alert(
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# ADMIN TASK SUBMISSION ALERT
+# ============================================================
+
+def send_admin_task_submission_alert(
+    user_id: int,
+    user_email: str,
+    task_id: int,
+    task_title: str,
+) -> bool:
+
+    subject = "PayNova Admin Alert — Task Submission"
+
+    body = f"""
+PayNova Admin Alert
+
+A user has submitted a task for verification.
+
+User ID:
+#{user_id}
+
+User Email:
+{user_email}
+
+Task ID:
+#{task_id}
+
+Task:
+{task_title}
+
+Status:
+UNDER REVIEW
+
+Please review the submission from the PayNova admin panel.
+
+PayNova
+"""
+
+    return send_admin_alert(
+        subject=subject,
+        body=body,
+    )
+
+
+# ============================================================
+# ADMIN NEW USER ALERT
+# ============================================================
+
+def send_admin_new_user_alert(
+    user_id: int,
+    user_email: str,
+    first_name: str,
+    last_name: str,
+) -> bool:
+
+    subject = "PayNova Admin Alert — New User"
+
+    body = f"""
+PayNova Admin Alert
+
+A new user has registered.
+
+User ID:
+#{user_id}
+
+Name:
+{first_name} {last_name}
+
+Email:
+{user_email}
+
+Status:
+NEW REGISTRATION
+
+PayNova
+"""
+
+    return send_admin_alert(
         subject=subject,
         body=body,
     )

@@ -44,9 +44,11 @@ class Settings(BaseSettings):
     # ============================================================
 
     owner_email: str
+
     owner_password: str
 
     owner_first_name: str = "Brian"
+
     owner_last_name: str = "Buchi"
 
     # ============================================================
@@ -71,18 +73,16 @@ class Settings(BaseSettings):
     telegram_bot_username: str
 
     # ============================================================
-    # EMAIL
+    # EMAIL / RESEND
     # ============================================================
 
     email_enabled: bool = False
 
-    smtp_host: str | None = None
-    smtp_port: int = 587
-    smtp_username: str | None = None
-    smtp_password: str | None = None
-    smtp_from_email: str | None = None
-    smtp_from_name: str = "PayNova"
-    smtp_use_tls: bool = True
+    resend_api_key: str | None = None
+
+    email_from: str = "PayNova <onboarding@resend.dev>"
+
+    admin_email: str | None = None
 
     # ============================================================
     # MAINTENANCE
