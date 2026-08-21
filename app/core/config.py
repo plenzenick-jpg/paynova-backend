@@ -40,6 +40,16 @@ class Settings(BaseSettings):
     jwt_access_token_expire_minutes: int = 60
 
     # ============================================================
+    # OWNER ACCOUNT
+    # ============================================================
+
+    owner_email: str
+    owner_password: str
+
+    owner_first_name: str = "Brian"
+    owner_last_name: str = "Buchi"
+
+    # ============================================================
     # CORS
     # ============================================================
 
@@ -47,8 +57,7 @@ class Settings(BaseSettings):
 
     cors_origins: str = (
         "http://localhost:3000,"
-        "http://127.0.0.1:3000,"
-        "https://paynova-web.vercel.app"
+        "https://paynova-app.vercel.app"
     )
 
     # ============================================================
@@ -73,6 +82,7 @@ class Settings(BaseSettings):
     smtp_password: str | None = None
     smtp_from_email: str | None = None
     smtp_from_name: str = "PayNova"
+    smtp_use_tls: bool = True
 
     # ============================================================
     # MAINTENANCE

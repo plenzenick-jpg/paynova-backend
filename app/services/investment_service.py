@@ -47,9 +47,46 @@ def start_investment(
         plan_id=plan_id,
     )
 
-    investment_amount = Decimal(
+    investment_amount = Decimal(str(amount))
+
+    minimum_amount = Decimal(
         str(plan.minimum_amount)
     )
+
+    maximum_amount = (
+        Decimal(str(plan.maximum_amount))
+        if plan.maximum_amount is not None
+        else None
+    )
+
+    if investment_amount < minimum_amount:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVESTMENT_BELOW_MINIMUM",
+                "message": (
+                    f"Minimum investment amount is "
+                    f"₦{minimum_amount:,.2f}."
+                ),
+                "minimum_amount": str(minimum_amount),
+            },
+        )
+
+    if (
+        maximum_amount is not None
+        and investment_amount > maximum_amount
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "INVESTMENT_ABOVE_MAXIMUM",
+                "message": (
+                    f"Maximum investment amount is "
+                    f"₦{maximum_amount:,.2f}."
+                ),
+                "maximum_amount": str(maximum_amount),
+            },
+        )
 
     daily_profit = Decimal(
         str(plan.daily_profit)
@@ -119,6 +156,7 @@ def start_investment(
 
     next_payout_at = now + timedelta(days=1)
 
+    ends_at = now + timedelta(days=plan.cycle_days)
     investment = Investment(
         user_id=user_id,
         plan_id=plan.id,

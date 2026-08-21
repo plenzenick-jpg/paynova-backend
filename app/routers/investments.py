@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 from app.models.user import User
-from app.schemas.investment import InvestmentResponse
+from app.schemas.investment import InvestmentResponse, InvestmentCreateRequest
 from app.schemas.investment_payout import InvestmentPayoutResponse
 from app.services.investment_service import (
     start_investment,
@@ -19,13 +19,13 @@ router = APIRouter(
     tags=["Investments"],
 )
 
-
 @router.post(
     "/{plan_id}/start",
     response_model=InvestmentResponse,
 )
 def start_investment_endpoint(
     plan_id: int,
+    data: InvestmentCreateRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -33,6 +33,7 @@ def start_investment_endpoint(
         db=db,
         user_id=current_user.id,
         plan_id=plan_id,
+        amount=data.amount,
     )
 
 

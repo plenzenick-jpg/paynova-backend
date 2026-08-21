@@ -64,6 +64,7 @@ from app.services.investment_scheduler import (
 from app.services.settings_service import (
     initialize_default_settings,
 )
+from app.services.owner_service import ensure_owner_account
 from app.routers.admin_referrals import (
     router as admin_referrals_router,
 )
@@ -136,6 +137,7 @@ async def lifespan(app: FastAPI):
             initialize_default_settings(
                 db=db,
             )
+            ensure_owner_account(db)
         yield
 
     finally:

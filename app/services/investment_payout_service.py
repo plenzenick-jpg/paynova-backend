@@ -5,10 +5,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.investment import Investment
-from app.services.wallet_service import credit_wallet
+from app.models.investment_payout import InvestmentPayout
+from app.services.wallet_service import credit_investment_balance
 
 
-def process_investment_payouts(db: Session) -> int:
+def process_investment_payouts(
+    db: Session,
+) -> int:
     """
     Process investment payouts that are currently due.
 
@@ -31,26 +34,63 @@ def process_investment_payouts(db: Session) -> int:
     for investment in investments:
 
         # -----------------------------------------------------
-        # PAY TODAY'S RETURN
+        # DETERMINE TODAY'S PAYOUT
         # -----------------------------------------------------
 
         daily_profit = Decimal(
             str(investment.daily_profit)
         )
 
-        current_day = investment.days_completed + 1
+        current_day = (
+            investment.days_completed + 1
+        )
 
-        credit_wallet(
+        # -----------------------------------------------------
+        # PREVENT DUPLICATE PAYOUT
+        # -----------------------------------------------------
+
+        existing_payout = db.scalar(
+            select(InvestmentPayout).where(
+                InvestmentPayout.investment_id
+                == investment.id,
+                InvestmentPayout.day_number
+                == current_day,
+            )
+        )
+
+        if existing_payout:
+            continue
+
+        # -----------------------------------------------------
+        # CREDIT INVESTMENT BALANCE
+        # -----------------------------------------------------
+
+        credit_investment_balance(
             db=db,
             user_id=investment.user_id,
             amount=daily_profit,
-            transaction_type="INVESTMENT_PROFIT",
             description=(
                 f"Investment #{investment.id} "
-                f"day {current_day}/{investment.cycle_days} "
+                f"day {current_day}/"
+                f"{investment.cycle_days} "
                 f"profit"
             ),
         )
+
+        # -----------------------------------------------------
+        # CREATE PAYOUT RECORD
+        # -----------------------------------------------------
+
+        payout = InvestmentPayout(
+            investment_id=investment.id,
+            user_id=investment.user_id,
+            day_number=current_day,
+            amount=daily_profit,
+            status="PAID",
+            paid_at=now,
+        )
+
+        db.add(payout)
 
         # -----------------------------------------------------
         # UPDATE INVESTMENT
@@ -59,7 +99,12 @@ def process_investment_payouts(db: Session) -> int:
         investment.days_completed = current_day
 
         investment.total_profit = (
-            Decimal(str(investment.total_profit or 0))
+            Decimal(
+                str(
+                    investment.total_profit
+                    or 0
+                )
+            )
             + daily_profit
         )
 
@@ -72,7 +117,9 @@ def process_investment_payouts(db: Session) -> int:
         if current_day >= investment.cycle_days:
 
             investment.status = "COMPLETED"
+
             investment.completed_at = now
+
             investment.next_payout_at = now
 
         else:

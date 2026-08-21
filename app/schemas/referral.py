@@ -1,13 +1,21 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
+
+# ============================================================
+# REFERRAL CODE
+# ============================================================
 
 class ReferralCodeResponse(BaseModel):
     referral_code: str
     referral_link: str
 
+
+# ============================================================
+# REFERRAL SUMMARY
+# ============================================================
 
 class ReferralSummaryResponse(BaseModel):
     total_referrals: int
@@ -16,6 +24,10 @@ class ReferralSummaryResponse(BaseModel):
     rewarded_referrals: int
     total_rewards: Decimal
 
+
+# ============================================================
+# REFERRAL
+# ============================================================
 
 class ReferralResponse(BaseModel):
     id: int
@@ -29,5 +41,6 @@ class ReferralResponse(BaseModel):
     rewarded_at: datetime | None = None
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(
+        from_attributes=True,
+    )

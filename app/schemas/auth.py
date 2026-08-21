@@ -8,6 +8,7 @@ class RegisterRequest(BaseModel):
     last_name: str
     referral_code: str | None = None
 
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
@@ -23,5 +24,11 @@ class UserResponse(BaseModel):
     is_verified: bool
 
     model_config = {
-        "from_attributes": True
+        "from_attributes": True,
     }
+
+
+class LoginResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserResponse

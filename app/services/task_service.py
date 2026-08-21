@@ -118,20 +118,10 @@ def get_nigeria_day_range():
         tzinfo=NIGERIA_TIMEZONE,
     )
 
+
+
     start_of_next_day_nigeria = (
-        start_of_day_nigeria
-        .replace(
-            hour=0,
-            minute=0,
-            second=0,
-            microsecond=0,
-        )
-    )
-
-    from datetime import timedelta
-
-    start_of_next_day_nigeria += timedelta(
-        days=1
+        start_of_day_nigeria + timedelta(days=1)
     )
 
     start_utc = (

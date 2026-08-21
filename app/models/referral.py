@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     ForeignKey,
     Integer,
@@ -68,6 +69,10 @@ class Referral(Base):
     # STATUS
     # =========================================================
 
+    # PENDING
+    # QUALIFIED
+    # REWARDED
+    # CANCELLED
     status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,
@@ -101,6 +106,7 @@ class Referral(Base):
     )
 
     reward_paid: Mapped[bool] = mapped_column(
+        Boolean,
         nullable=False,
         default=False,
     )

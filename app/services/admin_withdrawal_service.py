@@ -11,7 +11,9 @@ from app.models.withdrawal import Withdrawal
 from app.models.user import User
 
 from app.services.wallet_service import (
-    create_transaction_reference,
+    debit_wallet,
+    debit_task_balance,
+    debit_investment_balance,
 )
 
 from app.services.email_service import (
@@ -99,97 +101,53 @@ def approve_withdrawal(
     # ========================================================
     # DETERMINE BALANCE
     # ========================================================
+    # ========================================================
+# DEBIT SELECTED BALANCE
+# ========================================================
 
     if withdrawal.balance_type == "MAIN":
 
-        balance_before = Decimal(
-            str(wallet.main_balance or 0)
-        )
-
-        if balance_before < amount:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "Insufficient main wallet balance."
-                ),
-            )
-
-        balance_after = (
-            balance_before - amount
-        )
-
-        wallet.main_balance = balance_after
-        wallet.available_balance = balance_after
-
-    elif withdrawal.balance_type == "TASK":
-
-        balance_before = Decimal(
-            str(wallet.task_balance or 0)
-        )
-
-        if balance_before < amount:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "Insufficient task balance."
-                ),
-            )
-
-        balance_after = (
-            balance_before - amount
-        )
-
-        wallet.task_balance = balance_after
-
-    elif withdrawal.balance_type == "INVESTMENT":
-
-        balance_before = Decimal(
-            str(wallet.investment_balance or 0)
-        )
-
-        if balance_before < amount:
-            raise HTTPException(
-                status_code=400,
-                detail=(
-                    "Insufficient investment balance."
-                ),
-            )
-
-        balance_after = (
-            balance_before - amount
-        )
-
-        wallet.investment_balance = balance_after
-
-    else:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Invalid withdrawal balance type."
+        wallet, transaction = debit_wallet(
+            db=db,
+            user_id=withdrawal.user_id,
+            amount=amount,
+            transaction_type="WITHDRAWAL",
+            description=(
+                f"Withdrawal {withdrawal.reference} "
+                f"from main balance."
             ),
         )
 
-    # ========================================================
-    # CREATE TRANSACTION
-    # ========================================================
+    elif withdrawal.balance_type == "TASK":
 
-    transaction = Transaction(
-        user_id=withdrawal.user_id,
-        transaction_type="WITHDRAWAL",
-        amount=amount,
-        balance_before=balance_before,
-        balance_after=balance_after,
-        status="COMPLETED",
-        reference=create_transaction_reference(),
-        description=(
-            f"Withdrawal {withdrawal.reference} "
-            f"from "
-            f"{withdrawal.balance_type.lower()} "
-            f"balance."
-        ),
-    )
+        wallet, transaction = debit_task_balance(
+            db=db,
+            user_id=withdrawal.user_id,
+            amount=amount,
+            description=(
+                f"Withdrawal {withdrawal.reference} "
+                f"from task balance."
+            ),
+        )
 
-    db.add(transaction)
+    elif withdrawal.balance_type == "INVESTMENT":
+
+        wallet, transaction = debit_investment_balance(
+            db=db,
+            user_id=withdrawal.user_id,
+            amount=amount,
+            description=(
+                f"Withdrawal {withdrawal.reference} "
+                f"from investment balance."
+            ),
+        )
+
+    else:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid withdrawal balance type.",
+        )
 
     # ========================================================
     # APPROVE

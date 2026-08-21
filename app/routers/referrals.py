@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 
@@ -45,8 +46,8 @@ def get_my_referral_code(
     )
 
     referral_link = (
-        "https://paynova-web.vercel.app/register"
-        f"?ref={referral_code}"
+        f"{settings.frontend_url.rstrip('/')}"
+        f"/register?ref={referral_code}"
     )
 
     return {

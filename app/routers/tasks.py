@@ -219,6 +219,7 @@ def task_details(
 
     return get_task(
         db=db,
+        user_id=current_user.id,
         task_id=task_id,
     )
 
