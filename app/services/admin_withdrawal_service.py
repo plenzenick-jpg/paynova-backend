@@ -17,9 +17,9 @@ from app.services.wallet_service import (
 )
 
 from app.services.email_service import (
-    send_withdrawal_approved_email,
-    send_withdrawal_rejected_email,
-    send_withdrawal_completed_email,
+    send_user_withdrawal_approved_email,
+    send_user_withdrawal_rejected_email,
+    send_user_withdrawal_completed_email,
 )
 
 from app.services.admin_alert_service import (

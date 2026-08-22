@@ -1,21 +1,20 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
+from app.core.roles import require_role
+
 from app.models.user import User
 
 from app.schemas.system_settings import (
-    SystemSettingResponse,
-    UpdateSettingRequest,
-    PublicSettingsResponse,
+    SystemSettingsResponse,
+    SystemSettingsUpdateRequest,
 )
 
-from app.services.settings_service import (
-    get_all_settings,
-    get_public_settings,
-    set_setting,
-    initialize_default_settings,
+from app.services.system_settings_service import (
+    get_system_settings,
+    update_system_settings,
 )
 
 
@@ -26,89 +25,91 @@ router = APIRouter(
 
 
 # ============================================================
-# ADMIN CHECK
-# ============================================================
-
-def require_admin(
-    current_user: User,
-):
-    if current_user.role not in {
-        "OWNER",
-        "ADMIN",
-    }:
-        raise HTTPException(
-            status_code=403,
-            detail="Admin access required.",
-        )
-
-    return current_user
-
-
-# ============================================================
 # PUBLIC SETTINGS
 # ============================================================
 
 @router.get(
     "/public",
-    response_model=PublicSettingsResponse,
 )
 def public_settings(
     db: Session = Depends(get_db),
 ):
-    settings = get_public_settings(
-        db=db,
-    )
+    """
+    Return safe settings that the frontend can use.
+    """
+
+    settings = get_system_settings(db)
 
     return {
-        "settings": settings,
+        "settings": {
+            "site_name": settings.site_name,
+            "support_email": settings.support_email,
+            "support_phone": settings.support_phone,
+
+            "maintenance": settings.maintenance,
+            "maintenance_message": settings.maintenance_message,
+
+            "registration_enabled": settings.registration_enabled,
+            "email_verification_required": (
+                settings.email_verification_required
+            ),
+
+            "deposits_enabled": settings.deposits_enabled,
+
+            "withdrawals_enabled": (
+                settings.withdrawals_enabled
+            ),
+
+            "investments_enabled": (
+                settings.investments_enabled
+            ),
+
+            "tasks_enabled": settings.tasks_enabled,
+
+            "referrals_enabled": (
+                settings.referrals_enabled
+            ),
+
+            "signup_bonus_enabled": (
+                settings.signup_bonus_enabled
+            ),
+        }
     }
 
 
 # ============================================================
-# ADMIN - GET ALL SETTINGS
+# ADMIN - GET SETTINGS
 # ============================================================
 
 @router.get(
     "/admin",
-    response_model=list[SystemSettingResponse],
+    response_model=SystemSettingsResponse,
 )
 def admin_get_settings(
     current_user: User = Depends(
-        get_current_user
+        require_role("OWNER", "ADMIN")
     ),
     db: Session = Depends(get_db),
 ):
-    require_admin(current_user)
-
-    return get_all_settings(
-        db=db,
-    )
+    return get_system_settings(db)
 
 
 # ============================================================
-# ADMIN - UPDATE SETTING
+# ADMIN - UPDATE SETTINGS
 # ============================================================
 
-@router.put(
-    "/admin/{key}",
-    response_model=SystemSettingResponse,
+@router.patch(
+    "/admin",
+    response_model=SystemSettingsResponse,
 )
-def admin_update_setting(
-    key: str,
-    data: UpdateSettingRequest,
+def admin_update_settings(
+    data: SystemSettingsUpdateRequest,
     current_user: User = Depends(
-        get_current_user
+        require_role("OWNER")
     ),
     db: Session = Depends(get_db),
 ):
-    require_admin(current_user)
-
-    value = data.value
-
-    setting = set_setting(
+    return update_system_settings(
         db=db,
-        key=key,
-        value=value,
+        data=data,
     )
-
-    return setting

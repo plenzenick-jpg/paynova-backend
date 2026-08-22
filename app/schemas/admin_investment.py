@@ -100,6 +100,14 @@ class AdminInvestmentPlanUpdateRequest(BaseModel):
 
     is_active: bool | None = None
 
+# ============================================================
+# ADMIN INVESTMENT PLAN STATUS
+# ============================================================
+
+
+class AdminInvestmentPlanStatusRequest(BaseModel):
+    is_active: bool
+
 
 # ============================================================
 # ADMIN INVESTMENT PLAN RESPONSE

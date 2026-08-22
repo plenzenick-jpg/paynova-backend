@@ -1,8 +1,8 @@
+from __future__ import annotations
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Integer, String, Column
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy import BigInteger
 
 from app.core.database import Base
 
@@ -111,12 +111,13 @@ class User(Base):
         nullable=False,
     )
 
+    # ---------------------------------------------------------
+    # NOTIFICATION PREFERENCES
+    # ---------------------------------------------------------
+
     notification_preferences = relationship(
-        "NotificationPreference",
+        "NotificationPreferences",
         back_populates="user",
         uselist=False,
         cascade="all, delete-orphan",
     )
-
-
-

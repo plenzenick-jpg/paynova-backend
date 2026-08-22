@@ -1,63 +1,46 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.system_setting import SystemSetting
+from app.models.system_setting import SystemSettings
 
 
-MAINTENANCE_KEY = "maintenance_mode"
-
-
-def get_setting(
+def get_system_settings(
     db: Session,
-    key: str,
-):
+) -> SystemSettings | None:
     return db.scalar(
-        select(SystemSetting).where(
-            SystemSetting.key == key
-        )
+        select(SystemSettings)
+        .order_by(SystemSettings.id.asc())
     )
 
 
 def is_maintenance_mode(
     db: Session,
 ) -> bool:
-    setting = get_setting(
-        db=db,
-        key=MAINTENANCE_KEY,
-    )
+    settings = get_system_settings(db)
 
-    if not setting:
+    if not settings:
         return False
 
-    return (
-        setting.is_active
-        and setting.value == "true"
-    )
+    return settings.maintenance
 
 
 def set_maintenance_mode(
     db: Session,
     enabled: bool,
-):
-    setting = get_setting(
-        db=db,
-        key=MAINTENANCE_KEY,
-    )
+) -> SystemSettings:
+    settings = get_system_settings(db)
 
-    if not setting:
-        setting = SystemSetting(
-            key=MAINTENANCE_KEY,
-            value="true" if enabled else "false",
-            is_active=True,
+    if not settings:
+        settings = SystemSettings(
+            maintenance=enabled,
         )
 
-        db.add(setting)
+        db.add(settings)
 
     else:
-        setting.value = "true" if enabled else "false"
-        setting.is_active = True
+        settings.maintenance = enabled
 
     db.commit()
-    db.refresh(setting)
+    db.refresh(settings)
 
-    return setting
+    return settings

@@ -63,7 +63,7 @@ from app.services.investment_scheduler import (
     stop_investment_scheduler,
 )
 from app.routers.notifications import router as notifications_router
-from app.services.settings_service import (
+from app.services.system_settings_service import (
     initialize_default_settings,
 )
 from app.services.owner_service import ensure_owner_account

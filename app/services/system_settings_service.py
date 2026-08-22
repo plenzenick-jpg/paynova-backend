@@ -3,7 +3,7 @@ from decimal import Decimal, InvalidOperation
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models.system_settings import SystemSettings
+from app.models.system_setting import SystemSettings
 from app.schemas.system_settings import (
     SystemSettingsUpdateRequest,
 )
@@ -475,3 +475,12 @@ def update_system_settings(
         raise
 
     return settings
+
+def initialize_default_settings(
+    db: Session,
+) -> SystemSettings:
+    """
+    Ensure the PayNova system settings record exists.
+    """
+
+    return get_system_settings(db=db)

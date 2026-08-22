@@ -42,41 +42,48 @@ def get_active_plans(
 # GET ACTIVE USER ACCESS
 # ============================================================
 
+def get_active_access(
+    db: Session,
+    user_id: int,
+):
+    """
+    Return the user's newest active Task Access record.
 
-    def get_active_access(
-        db: Session,
-        user_id: int,
-    ):
-        now = datetime.utcnow()
+    Expired access is automatically deactivated and treated
+    as inactive.
+    """
 
-        access = db.scalar(
-            select(UserTaskAccess)
-            .where(
-                UserTaskAccess.user_id == user_id,
-                UserTaskAccess.is_active.is_(True),
-            )
-            .order_by(
-                UserTaskAccess.created_at.desc()
-            )
+    now = datetime.utcnow()
+
+    access = db.scalar(
+        select(UserTaskAccess)
+        .where(
+            UserTaskAccess.user_id == user_id,
+            UserTaskAccess.is_active.is_(True),
         )
+        .order_by(
+            UserTaskAccess.created_at.desc()
+        )
+    )
 
-        if not access:
-            return None
+    if not access:
+        return None
 
     # --------------------------------------------------------
     # EXPIRED ACCESS
     # --------------------------------------------------------
 
-        if (
-            access.expires_at is not None
-            and access.expires_at <= now
-        ):
-            access.is_active = False
-            db.commit()
+    if (
+        access.expires_at is not None
+        and access.expires_at <= now
+    ):
+        access.is_active = False
+        db.commit()
 
-            return None
+        return None
 
-        return access
+    return access
+
 
 # ============================================================
 # GET USER ACCESS
@@ -100,23 +107,14 @@ def has_task_access(
     db: Session,
     user_id: int,
 ) -> bool:
+
     access = get_active_access(
         db=db,
         user_id=user_id,
     )
 
-    if not access:
-        return False
+    return access is not None
 
-    if (
-        access.expires_at is not None
-        and access.expires_at <= datetime.utcnow()
-    ):
-        access.is_active = False
-        db.commit()
-        return False
-
-    return True
 
 # ============================================================
 # CREATE TASK ACCESS
@@ -126,9 +124,13 @@ def create_task_access(
     db: Session,
     user_id: int,
     task_access_plan_id: int,
-    amount_paid: int,
+    amount_paid: Decimal,
     payment_reference: str | None = None,
 ):
+    """
+    Create a UserTaskAccess record for a purchased plan.
+    """
+
     plan = db.scalar(
         select(TaskAccessPlan).where(
             TaskAccessPlan.id == task_access_plan_id
@@ -150,7 +152,8 @@ def create_task_access(
         is_active=True,
         activated_at=now,
         expires_at=(
-            now + timedelta(
+            now
+            + timedelta(
                 days=plan.duration_days
             )
         ),
@@ -161,6 +164,7 @@ def create_task_access(
 
     return access
 
+
 # ============================================================
 # PURCHASE TASK ACCESS PLAN
 # ============================================================
@@ -170,6 +174,13 @@ def purchase_access_plan(
     user_id: int,
     plan_id: int,
 ):
+    """
+    Purchase a Task Access Plan using the user's main wallet.
+
+    The wallet debit, access creation and referral qualification
+    are committed together.
+    """
+
     # --------------------------------------------------------
     # FIND PLAN
     # --------------------------------------------------------
@@ -231,7 +242,7 @@ def purchase_access_plan(
     access = create_task_access(
         db=db,
         user_id=user_id,
-        plan=plan,
+        task_access_plan_id=plan.id,
         amount_paid=plan.price,
         payment_reference=transaction.reference,
     )

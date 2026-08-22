@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from app.models.notification_preferences import (
+from app.models.notification_preference import (
     NotificationPreferences,
 )
 

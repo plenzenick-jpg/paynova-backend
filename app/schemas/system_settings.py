@@ -221,3 +221,11 @@ class SystemSettingsUpdateRequest(BaseModel):
         default=None,
         gt=0,
     )
+
+# ============================================================
+# UPDATE SETTINGS RESPONSE
+# ============================================================
+
+class SystemSettingsUpdateResponse(BaseModel):
+    message: str
+    settings: SystemSettingsResponse

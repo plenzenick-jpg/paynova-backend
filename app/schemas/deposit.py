@@ -22,6 +22,24 @@ class DepositCreateRequest(BaseModel):
 
 
 # =========================================================
+# CONFIRM PAYMENT
+# =========================================================
+
+class DepositConfirmRequest(BaseModel):
+    """
+    Submitted by the user after making the bank transfer.
+
+    This only confirms that the user claims to have paid.
+    It does NOT approve the deposit or credit the wallet.
+    """
+
+    payment_reference: str = Field(
+        min_length=1,
+        max_length=150,
+    )
+
+
+# =========================================================
 # DEPOSIT ACCOUNT
 # =========================================================
 

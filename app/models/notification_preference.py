@@ -45,7 +45,7 @@ class NotificationPreferences(Base):
         default=True,
     )
 
-    user = relationship(
+    user: Mapped["User"] = relationship(
         "User",
         back_populates="notification_preferences",
     )

@@ -1592,3 +1592,72 @@ def send_user_transaction_email(
             else "#D89B16"
         ),
     )
+
+def send_password_reset_email(
+    *,
+    to_email: str,
+    reset_token: str,
+) -> bool:
+    """
+    Send a password reset email to a PayNova user.
+    """
+
+    reset_url = (
+        f"{settings.frontend_url}/reset-password"
+        f"?token={reset_token}"
+    )
+
+    html = _email_template(
+        title="Reset Your PayNova Password",
+        emoji="🔐",
+        message=(
+            "We received a request to reset your PayNova password."
+        ),
+        content=f"""
+        <p style="
+            margin:0 0 20px;
+            font-size:15px;
+            line-height:1.7;
+            color:#4b5a52;
+        ">
+            Click the button below to create a new password.
+            This link will expire shortly for your security.
+        </p>
+
+        <div style="margin:28px 0;">
+            <a
+                href="{_safe(reset_url)}"
+                style="
+                    display:inline-block;
+                    padding:14px 24px;
+                    background:#6d4aff;
+                    color:#ffffff;
+                    text-decoration:none;
+                    border-radius:10px;
+                    font-size:14px;
+                    font-weight:700;
+                "
+            >
+                Reset Password
+            </a>
+        </div>
+
+        <p style="
+            margin:0;
+            font-size:13px;
+            line-height:1.6;
+            color:#718078;
+        ">
+            If you did not request a password reset, you can safely
+            ignore this email. Your password will remain unchanged.
+        </p>
+        """,
+        status_label="PASSWORD RESET",
+        status_color="#6d4aff",
+    )
+
+    return _send_email(
+        recipient=to_email,
+        subject="Reset your PayNova password",
+        html=html,
+    )

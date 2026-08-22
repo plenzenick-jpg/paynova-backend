@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.withdrawal import Withdrawal
 from app.models.withdrawal_account import WithdrawalAccount
 from app.models.user import User
-from app.models.system_settings import SystemSettings
+from app.models.system_setting import SystemSettings
 
 from app.services.wallet_service import (
     debit_wallet,
