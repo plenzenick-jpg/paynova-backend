@@ -1,8 +1,7 @@
-from fastapi import (
-    APIRouter,
-    Depends,
-    HTTPException,
-)
+from datetime import datetime, time
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -16,27 +15,39 @@ from app.schemas.task import (
     TaskResponse,
 )
 
+from app.schemas.task_history import (
+    TaskHistoryResponse,
+)
+
 from app.services.task_service import (
+    MAX_DAILY_TASKS,
     get_available_tasks,
+    get_daily_task_count,
     get_task,
     claim_task,
 )
 
 from app.services.task_access_service import (
+    get_active_access,
+    get_active_plans,
     has_task_access,
-)
-from app.schemas.task_history import (
-    TaskHistoryResponse,
 )
 
 from app.services.task_history_service import (
     get_task_history,
 )
 
+
 router = APIRouter(
     prefix="/tasks",
     tags=["Tasks"],
 )
+
+
+NIGERIA_TIMEZONE = ZoneInfo("Africa/Lagos")
+
+TASKS_OPEN_TIME = time(9, 0)
+TASKS_CLOSE_TIME = time(18, 0)
 
 
 # ============================================================
@@ -51,109 +62,125 @@ def task_marketplace(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # --------------------------------------------------------
-    # TASK ACCESS
-    # --------------------------------------------------------
+    """
+    Return the complete Task Marketplace.
 
-    if not has_task_access(
-        db=db,
-        user_id=current_user.id,
-    ):
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "code": "TASK_ACCESS_REQUIRED",
-                "message": (
-                    "Activate a task access plan "
-                    "to access available tasks."
-                ),
-            },
-        )
+    Users without Task Access:
+        - Can see available access plans.
+        - Receive an empty task list.
+        - Do not receive a 403 simply for viewing
+          the marketplace.
 
-    # --------------------------------------------------------
-    # MARKETPLACE HOURS
-    # --------------------------------------------------------
+    Users with Task Access:
+        - Can see their active plan.
+        - Can see available tasks when the marketplace
+          is open.
+    """
 
-    from datetime import datetime, time
-    from zoneinfo import ZoneInfo
-
-    nigeria_timezone = ZoneInfo(
-        "Africa/Lagos"
-    )
+    # ========================================================
+    # CURRENT NIGERIA TIME
+    # ========================================================
 
     now = datetime.now(
-        nigeria_timezone
-    )
-
-    opens_at = time(
-        9,
-        0,
-    )
-
-    closes_at = time(
-        18,
-        0,
+        NIGERIA_TIMEZONE
     )
 
     is_open = (
-        opens_at
+        TASKS_OPEN_TIME
         <= now.time()
-        < closes_at
+        < TASKS_CLOSE_TIME
     )
 
-    # --------------------------------------------------------
-    # OUTSIDE TASK HOURS
-    # --------------------------------------------------------
+    # ========================================================
+    # GET ACTIVE ACCESS PLANS
+    # ========================================================
 
-    if not is_open:
-        return {
-            "is_open": False,
-            "opens_at": "09:00",
-            "closes_at": "18:00",
-            "timezone": "Africa/Lagos",
-            "current_time": now.strftime(
-                "%H:%M:%S"
-            ),
-            "completed_today": 0,
-            "daily_limit": 3,
-            "tasks": [],
-        }
+    plans = get_active_plans(
+        db=db,
+    )
 
-    # --------------------------------------------------------
+    # ========================================================
+    # GET USER'S ACTIVE ACCESS
+    # ========================================================
+
+    active_access = get_active_access(
+        db=db,
+        user_id=current_user.id,
+    )
+
+    user_has_access = active_access is not None
+
+    # ========================================================
     # GET AVAILABLE TASKS
-    # --------------------------------------------------------
+    # ========================================================
 
-    tasks = get_available_tasks(
-        db=db,
-        user_id=current_user.id,
-    )
+    tasks = []
 
-    # --------------------------------------------------------
-    # DAILY COUNT
-    # --------------------------------------------------------
+    completed_today = 0
 
-    from app.services.task_service import (
-        get_daily_task_count,
-        MAX_DAILY_TASKS,
-    )
+    if user_has_access and is_open:
+        tasks = get_available_tasks(
+            db=db,
+            user_id=current_user.id,
+        )
 
-    completed_today = get_daily_task_count(
-        db=db,
-        user_id=current_user.id,
-    )
+        completed_today = get_daily_task_count(
+            db=db,
+            user_id=current_user.id,
+        )
+
+    elif user_has_access:
+        # Even when the marketplace is closed, return the
+        # user's completed count so the frontend has a
+        # consistent response.
+        completed_today = get_daily_task_count(
+            db=db,
+            user_id=current_user.id,
+        )
+
+    # ========================================================
+    # RESPONSE
+    # ========================================================
 
     return {
-        "is_open": True,
+        "is_open": is_open,
+
         "opens_at": "09:00",
         "closes_at": "18:00",
         "timezone": "Africa/Lagos",
-        "current_time": now.strftime(
-            "%H:%M:%S"
-        ),
+        "current_time": now.strftime("%H:%M:%S"),
+
         "completed_today": completed_today,
         "daily_limit": MAX_DAILY_TASKS,
+
+        # ----------------------------------------------------
+        # TASK ACCESS
+        # ----------------------------------------------------
+
+        "has_task_access": user_has_access,
+
+        "active_plan": (
+            active_access.plan
+            if active_access and hasattr(
+                active_access,
+                "plan",
+            )
+            else None
+        ),
+
+        # ----------------------------------------------------
+        # AVAILABLE ACCESS PLANS
+        # ----------------------------------------------------
+
+        "plans": plans,
+
+        # ----------------------------------------------------
+        # AVAILABLE TASKS
+        # ----------------------------------------------------
+
         "tasks": tasks,
     }
+
 
 # ============================================================
 # TASK HISTORY
@@ -181,6 +208,7 @@ def task_history(
         "total": len(items),
     }
 
+
 # ============================================================
 # GET SINGLE TASK
 # ============================================================
@@ -191,8 +219,12 @@ def task_history(
 )
 def task_details(
     task_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: Session = Depends(
+        get_db
+    ),
 ):
     # --------------------------------------------------------
     # TASK ACCESS
@@ -202,6 +234,8 @@ def task_details(
         db=db,
         user_id=current_user.id,
     ):
+        from fastapi import HTTPException
+
         raise HTTPException(
             status_code=403,
             detail={
@@ -234,8 +268,12 @@ def task_details(
 )
 def claim(
     task_id: int,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    current_user: User = Depends(
+        get_current_user
+    ),
+    db: Session = Depends(
+        get_db
+    ),
 ):
     # --------------------------------------------------------
     # TASK ACCESS
@@ -245,6 +283,8 @@ def claim(
         db=db,
         user_id=current_user.id,
     ):
+        from fastapi import HTTPException
+
         raise HTTPException(
             status_code=403,
             detail={
@@ -265,4 +305,3 @@ def claim(
         user_id=current_user.id,
         task_id=task_id,
     )
-

@@ -9,21 +9,13 @@ from pydantic import BaseModel, ConfigDict
 
 class NotificationResponse(BaseModel):
     id: int
-
     user_id: int
-
     type: str
-
     title: str
-
     message: str
-
     reference_type: str | None = None
-
     reference_id: int | None = None
-
     is_read: bool
-
     created_at: datetime
 
     model_config = ConfigDict(
@@ -32,7 +24,7 @@ class NotificationResponse(BaseModel):
 
 
 # ============================================================
-# UNREAD COUNT RESPONSE
+# UNREAD COUNT
 # ============================================================
 
 class NotificationUnreadCountResponse(BaseModel):
@@ -40,7 +32,7 @@ class NotificationUnreadCountResponse(BaseModel):
 
 
 # ============================================================
-# MARK ALL READ RESPONSE
+# MARK ALL READ
 # ============================================================
 
 class NotificationMarkAllReadResponse(BaseModel):
@@ -49,16 +41,31 @@ class NotificationMarkAllReadResponse(BaseModel):
 
 
 # ============================================================
-# DELETE RESPONSE
+# DELETE
 # ============================================================
 
 class NotificationDeleteResponse(BaseModel):
     message: str
 
-# ============================================================
-# DELETE READ NOTIFICATIONS RESPONSE
-# ============================================================
 
 class NotificationDeleteReadResponse(BaseModel):
     message: str
     deleted: int
+
+
+# ============================================================
+# NOTIFICATION PREFERENCES
+# ============================================================
+
+class NotificationPreferencesResponse(BaseModel):
+    emailNotifications: bool
+    transactionAlerts: bool
+    securityAlerts: bool
+    taskNotifications: bool
+
+
+class NotificationPreferencesUpdateRequest(BaseModel):
+    emailNotifications: bool
+    transactionAlerts: bool
+    securityAlerts: bool = True
+    taskNotifications: bool

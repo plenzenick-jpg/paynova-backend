@@ -1,111 +1,134 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.roles import require_role
+from app.core.dependencies import get_current_admin
 
 from app.models.user import User
 
 from app.schemas.admin_task import (
-    AdminTaskClaimResponse,
-    RejectTaskProofRequest,
+    AdminTaskCreateRequest,
+    AdminTaskResponse,
+    AdminTaskStatusRequest,
+    AdminTaskUpdateRequest,
 )
 
 from app.services.admin_task_service import (
-    get_pending_task_proofs,
-    get_task_proof,
-    approve_task_proof,
-    reject_task_proof,
+    create_admin_task,
+    get_admin_task,
+    get_all_admin_tasks,
+    set_admin_task_status,
+    update_admin_task,
 )
 
 
 router = APIRouter(
     prefix="/admin/tasks",
-    tags=["Admin Tasks"],
+    tags=["Admin - Tasks"],
 )
 
 
 # ============================================================
-# PENDING PROOFS
+# GET ALL TASKS
 # ============================================================
 
 @router.get(
-    "/proofs/pending",
-    response_model=list[AdminTaskClaimResponse],
+    "",
+    response_model=list[AdminTaskResponse],
 )
-def get_pending_proofs(
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+def admin_get_tasks(
     db: Session = Depends(get_db),
+    current_admin: User = Depends(
+        get_current_admin
+    ),
 ):
-    return get_pending_task_proofs(
-        db=db,
-    )
+    return get_all_admin_tasks(db)
 
 
 # ============================================================
-# SINGLE PROOF
+# GET SINGLE TASK
 # ============================================================
 
 @router.get(
-    "/proofs/{claim_id}",
-    response_model=AdminTaskClaimResponse,
+    "/{task_id}",
+    response_model=AdminTaskResponse,
 )
-def get_proof(
-    claim_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+def admin_get_task(
+    task_id: int,
     db: Session = Depends(get_db),
+    current_admin: User = Depends(
+        get_current_admin
+    ),
 ):
-    return get_task_proof(
+    return get_admin_task(
         db=db,
-        claim_id=claim_id,
+        task_id=task_id,
     )
 
 
 # ============================================================
-# APPROVE
+# CREATE TASK
 # ============================================================
 
 @router.post(
-    "/proofs/{claim_id}/approve",
-    response_model=AdminTaskClaimResponse,
+    "",
+    response_model=AdminTaskResponse,
+    status_code=status.HTTP_201_CREATED,
 )
-def approve_proof(
-    claim_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+def admin_create_task(
+    data: AdminTaskCreateRequest,
     db: Session = Depends(get_db),
+    current_admin: User = Depends(
+        get_current_admin
+    ),
 ):
-    return approve_task_proof(
+    return create_admin_task(
         db=db,
-        claim_id=claim_id,
-        admin_id=current_user.id,
+        data=data,
     )
 
 
 # ============================================================
-# REJECT
+# UPDATE TASK
 # ============================================================
 
-@router.post(
-    "/proofs/{claim_id}/reject",
-    response_model=AdminTaskClaimResponse,
+@router.patch(
+    "/{task_id}",
+    response_model=AdminTaskResponse,
 )
-def reject_proof(
-    claim_id: int,
-    data: RejectTaskProofRequest,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+def admin_update_task(
+    task_id: int,
+    data: AdminTaskUpdateRequest,
     db: Session = Depends(get_db),
+    current_admin: User = Depends(
+        get_current_admin
+    ),
 ):
-    return reject_task_proof(
+    return update_admin_task(
         db=db,
-        claim_id=claim_id,
-        admin_id=current_user.id,
-        reason=data.reason,
+        task_id=task_id,
+        data=data,
+    )
+
+
+# ============================================================
+# ACTIVATE / DEACTIVATE TASK
+# ============================================================
+
+@router.patch(
+    "/{task_id}/status",
+    response_model=AdminTaskResponse,
+)
+def admin_update_task_status(
+    task_id: int,
+    data: AdminTaskStatusRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(
+        get_current_admin
+    ),
+):
+    return set_admin_task_status(
+        db=db,
+        task_id=task_id,
+        is_active=data.is_active,
     )

@@ -11,6 +11,13 @@ from app.models.task_proof import TaskProof
 from app.services.file_storage_service import (
     save_task_proof_file,
 )
+from app.core.config import settings
+
+from app.models.user import User
+
+from app.services.email_service import (
+    send_admin_task_submission_alert,
+)
 
 from app.services.notification_service import (
     create_notification,
@@ -212,6 +219,36 @@ async def submit_task_proof(
 
     db.refresh(proof)
     db.refresh(claim)
+
+        # =========================================================
+    # ADMIN EMAIL ALERT
+    # =========================================================
+
+    user = db.scalar(
+        select(User).where(
+            User.id == user_id,
+        )
+    )
+
+    if user and user.email:
+        try:
+            send_admin_task_submission_alert(
+                user_id=user.id,
+                user_email=user.email,
+                task_id=task.id,
+                task_title=task.title,
+                reward=task.reward,
+                submission_id=proof.id,
+                submitted_at=proof.created_at,
+                review_url=(
+                    f"{settings.frontend_url}"
+                    f"/admin/task-submissions/{proof.id}"
+                ),
+            )
+        except Exception:
+            # Email failure must never undo a successful
+            # task-proof submission.
+            pass
 
     # =========================================================
     # RETURN BOTH PROOF + CLAIM

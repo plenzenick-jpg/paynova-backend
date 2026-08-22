@@ -25,7 +25,7 @@ from app.models.password_reset_token import PasswordResetToken
 from app.models.email_change_token import EmailChangeToken
 
 from app.models.notification import Notification
-from app.models.system_setting import SystemSetting
+from app.models.system_setting import SystemSettings
 
 from app.models.referral import Referral
 

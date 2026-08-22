@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -37,9 +37,7 @@ router = APIRouter(
 def available_plans(
     db: Session = Depends(get_db),
 ):
-    return get_active_plans(
-        db=db,
-    )
+    return get_active_plans(db=db)
 
 
 # ============================================================
@@ -54,8 +52,6 @@ def my_task_access(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    from fastapi import HTTPException
-
     access = get_user_access(
         db=db,
         user_id=current_user.id,
@@ -89,15 +85,23 @@ def purchase(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    access = purchase_access_plan(
-        db=db,
-        user_id=current_user.id,
-        plan_id=data.plan_id,
-    )
+    try:
+        access = purchase_access_plan(
+            db=db,
+            user_id=current_user.id,
+            plan_id=data.plan_id,
+        )
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": "TASK_ACCESS_PURCHASE_FAILED",
+                "message": str(exc),
+            },
+        )
 
     return {
-        "message": (
-            "Task access activated successfully."
-        ),
+        "message": "Task access activated successfully.",
         "access": access,
     }

@@ -1,154 +1,88 @@
-from datetime import datetime
 from decimal import Decimal
 from uuid import uuid4
 
-from fastapi import HTTPException
-from sqlalchemy import select
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.models.user import User
 from app.models.deposit import Deposit
-from app.models.system_setting import SystemSetting
-from app.services.wallet_service import (
-    credit_wallet,
-    create_transaction_reference,
-)
-from app.services.email_service import (
-    send_deposit_created_email,
-    send_deposit_approved_email,
-    send_deposit_rejected_email,
-)
-from app.services.admin_alert_service import (
-    send_admin_new_deposit_alert,
-    send_admin_deposit_confirmed_alert,
-    send_admin_deposit_approved_alert,
-    send_admin_deposit_rejected_alert,
-)
-
-# ============================================================
-# CONSTANTS
-# ============================================================
-
-MINIMUM_DEPOSIT = Decimal("700.00")
-
-DEPOSIT_ACCOUNT_KEYS = {
-    "bank_name": "deposit_bank_name",
-    "account_name": "deposit_account_name",
-    "account_number": "deposit_account_number",
-    "instructions": "deposit_instructions",
-    "enabled": "deposit_enabled",
-}
+from app.models.system_settings import SystemSettings
+from app.models.user import User
 
 
 # ============================================================
-# HELPERS
+# GET SYSTEM SETTINGS
 # ============================================================
 
-def generate_deposit_reference() -> str:
-    return f"PN-DEP-{uuid4().hex[:16].upper()}"
-
-
-def get_system_setting(
+def _get_settings(
     db: Session,
-    key: str,
-):
-    return db.scalar(
-        select(SystemSetting).where(
-            SystemSetting.key == key
+) -> SystemSettings:
+    settings = (
+        db.query(SystemSettings)
+        .order_by(SystemSettings.id.asc())
+        .first()
+    )
+
+    if not settings:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "PayNova system settings are not "
+                "currently available."
+            ),
         )
-    )
 
-
-def get_setting_value(
-    db: Session,
-    key: str,
-    default: str | None = None,
-):
-    setting = get_system_setting(
-        db=db,
-        key=key,
-    )
-
-    if not setting or not setting.is_active:
-        return default
-
-    return setting.value
+    return settings
 
 
 # ============================================================
-# DEPOSIT ACCOUNT
+# GET ACTIVE DEPOSIT ACCOUNT
 # ============================================================
 
 def get_deposit_account(
     db: Session,
 ):
     """
-    Return the bank account configured by the admin
-    for user deposits.
+    Return the currently active administrator-configured
+    deposit account.
     """
 
-    enabled = get_setting_value(
-        db=db,
-        key=DEPOSIT_ACCOUNT_KEYS["enabled"],
-        default="true",
-    )
+    settings = _get_settings(db)
 
-    if enabled.lower() != "true":
-        raise HTTPException(
-            status_code=503,
-            detail="Deposits are currently unavailable.",
-        )
+    # --------------------------------------------------------
+    # GLOBAL DEPOSIT SWITCH
+    # --------------------------------------------------------
 
-    bank_name = get_setting_value(
-        db=db,
-        key=DEPOSIT_ACCOUNT_KEYS["bank_name"],
-    )
+    if not settings.deposits_enabled:
+        return None
 
-    account_name = get_setting_value(
-        db=db,
-        key=DEPOSIT_ACCOUNT_KEYS["account_name"],
-    )
+    # --------------------------------------------------------
+    # DEPOSIT ACCOUNT SWITCH
+    # --------------------------------------------------------
 
-    account_number = get_setting_value(
-        db=db,
-        key=DEPOSIT_ACCOUNT_KEYS["account_number"],
-    )
+    if not settings.deposit_account_active:
+        return None
 
-    instructions = get_setting_value(
-        db=db,
-        key=DEPOSIT_ACCOUNT_KEYS["instructions"],
-    )
+    # --------------------------------------------------------
+    # ACCOUNT COMPLETENESS
+    # --------------------------------------------------------
 
-    if not bank_name or not account_name or not account_number:
-        raise HTTPException(
-            status_code=503,
-            detail="Deposit account has not been configured.",
-        )
+    if not settings.deposit_bank_name:
+        return None
+
+    if not settings.deposit_account_name:
+        return None
+
+    if not settings.deposit_account_number:
+        return None
 
     return {
-        "bank_name": bank_name,
-        "account_name": account_name,
-        "account_number": account_number,
-        "instructions": instructions,
+        "bank_name": settings.deposit_bank_name,
+        "account_name": settings.deposit_account_name,
+        "account_number": settings.deposit_account_number,
+        "active": True,
     }
 
-def get_deposit_for_admin(
-    db: Session,
-    deposit_id: int,
-):
-    deposit = db.scalar(
-        select(Deposit).where(
-            Deposit.id == deposit_id
-        )
-    )
 
-    if not deposit:
-        raise HTTPException(
-            status_code=404,
-            detail="Deposit not found.",
-        )
-
-    return deposit
 # ============================================================
 # CREATE DEPOSIT
 # ============================================================
@@ -161,74 +95,163 @@ def create_deposit(
     """
     Create a pending deposit request.
 
-    Creating a deposit DOES NOT credit the wallet.
+    IMPORTANT:
+    - Wallet is NOT credited here.
+    - Deposit account details are snapshotted.
+    - Email notification is NOT sent here.
+    - The router/background task handles the admin alert
+      after the transaction has successfully committed.
     """
 
     amount = Decimal(str(amount))
 
-    # ---------------------------------------------------------
-    # MINIMUM DEPOSIT
-    # ---------------------------------------------------------
+    # --------------------------------------------------------
+    # VALIDATE AMOUNT
+    # --------------------------------------------------------
 
-    if amount < MINIMUM_DEPOSIT:
+    if amount <= Decimal("0.00"):
         raise HTTPException(
-            status_code=400,
-            detail={
-                "message": "Minimum deposit is ₦700.00.",
-                "minimum_deposit": "700.00",
-            },
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "Deposit amount must be greater than zero."
+            ),
         )
 
-    # ---------------------------------------------------------
-    # CHECK DEPOSIT ACCOUNT
-    # ---------------------------------------------------------
+    # --------------------------------------------------------
+    # GET SETTINGS
+    # --------------------------------------------------------
 
-    account = get_deposit_account(
-        db=db,
+    settings = _get_settings(db)
+
+    # --------------------------------------------------------
+    # GLOBAL DEPOSIT SWITCH
+    # --------------------------------------------------------
+
+    if not settings.deposits_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Deposits are currently disabled. "
+                "Please try again later."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # MINIMUM DEPOSIT
+    # --------------------------------------------------------
+
+    minimum_deposit = Decimal(
+        str(settings.minimum_deposit)
     )
 
-    # ---------------------------------------------------------
-    # CREATE DEPOSIT
-    # ---------------------------------------------------------
+    if amount < minimum_deposit:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Minimum deposit amount is "
+                f"₦{minimum_deposit:,.2f}."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # DEPOSIT ACCOUNT MUST BE ACTIVE
+    # --------------------------------------------------------
+
+    if not settings.deposit_account_active:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Deposit account is currently unavailable. "
+                "Please try again later."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # VALIDATE ACCOUNT CONFIGURATION
+    # --------------------------------------------------------
+
+    if not settings.deposit_bank_name:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Deposit bank account is not configured."
+            ),
+        )
+
+    if not settings.deposit_account_name:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Deposit account name is not configured."
+            ),
+        )
+
+    if not settings.deposit_account_number:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Deposit account number is not configured."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # GET USER
+    # --------------------------------------------------------
+
+    user = (
+        db.query(User)
+        .filter(
+            User.id == user_id,
+        )
+        .first()
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found.",
+        )
+
+    # --------------------------------------------------------
+    # GENERATE REFERENCE
+    # --------------------------------------------------------
+
+    reference = (
+        f"PN-DEP-{uuid4().hex[:16].upper()}"
+    )
+
+    # --------------------------------------------------------
+    # SNAPSHOT DEPOSIT ACCOUNT
+    # --------------------------------------------------------
 
     deposit = Deposit(
         user_id=user_id,
         amount=amount,
         status="PENDING",
-        reference=generate_deposit_reference(),
-        payment_method="BANK_TRANSFER",
+        reference=reference,
 
-        # Snapshot the account used for this deposit.
-        destination_account_name=(
-            account["account_name"]
-        ),
-        destination_account_number=(
-            account["account_number"]
-        ),
-        destination_bank_name=(
-            account["bank_name"]
-        ),
+        bank_name=settings.deposit_bank_name,
+        account_name=settings.deposit_account_name,
+        account_number=settings.deposit_account_number,
     )
 
     db.add(deposit)
-    db.commit()
-    db.refresh(deposit)
-    send_admin_new_deposit_alert(
-        db=db,
-        deposit=deposit,
-    )
-# ---------------------------------------------------------
-# SEND DEPOSIT CREATED EMAIL
-# ---------------------------------------------------------
 
-    user = db.get(User, user_id)
+    # --------------------------------------------------------
+    # COMMIT
+    # --------------------------------------------------------
 
-    if user and user.email:
-        send_deposit_created_email(
-            to_email=user.email,
-            amount=deposit.amount,
-            deposit_reference=deposit.reference,
-        )
+    try:
+        db.commit()
+        db.refresh(deposit)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    # --------------------------------------------------------
+    # RETURN
+    # --------------------------------------------------------
 
     return deposit
 
@@ -244,49 +267,62 @@ def confirm_deposit(
     payment_reference: str,
 ):
     """
-    User confirms that they have transferred the money.
+    Record the user's payment reference.
 
-    This does NOT approve or credit the deposit.
+    This does NOT:
+    - approve the deposit
+    - credit the wallet
+    - send an admin email
+
+    Admin notification for payment confirmation can be
+    added separately if desired.
     """
 
-    deposit = db.scalar(
-        select(Deposit).where(
+    deposit = (
+        db.query(Deposit)
+        .filter(
             Deposit.id == deposit_id,
             Deposit.user_id == user_id,
         )
+        .first()
     )
 
     if not deposit:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Deposit not found.",
         )
 
     if deposit.status != "PENDING":
         raise HTTPException(
-            status_code=400,
-            detail="This deposit can no longer be confirmed.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "This deposit can no longer be confirmed."
+            ),
         )
 
-    payment_reference = payment_reference.strip()
+    payment_reference = (
+        payment_reference or ""
+    ).strip()
 
     if not payment_reference:
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail="Payment reference is required.",
         )
 
     deposit.payment_reference = payment_reference
 
-    db.commit()
-    db.refresh(deposit)
+    try:
+        db.commit()
+        db.refresh(deposit)
 
-    send_admin_deposit_confirmed_alert(
-        db=db,
-        deposit=deposit,
-    )
+    except Exception:
+        db.rollback()
+        raise
 
     return deposit
+
 
 # ============================================================
 # GET USER DEPOSITS
@@ -296,17 +332,16 @@ def get_user_deposits(
     db: Session,
     user_id: int,
 ):
-    statement = (
-        select(Deposit)
-        .where(
-            Deposit.user_id == user_id
+    return (
+        db.query(Deposit)
+        .filter(
+            Deposit.user_id == user_id,
         )
         .order_by(
-            Deposit.created_at.desc()
+            Deposit.created_at.desc(),
         )
+        .all()
     )
-
-    return db.scalars(statement).all()
 
 
 # ============================================================
@@ -318,199 +353,19 @@ def get_user_deposit(
     user_id: int,
     deposit_id: int,
 ):
-    deposit = db.scalar(
-        select(Deposit).where(
+    deposit = (
+        db.query(Deposit)
+        .filter(
             Deposit.id == deposit_id,
             Deposit.user_id == user_id,
         )
+        .first()
     )
 
     if not deposit:
         raise HTTPException(
-            status_code=404,
+            status_code=status.HTTP_404_NOT_FOUND,
             detail="Deposit not found.",
-        )
-
-    return deposit
-
-
-# ============================================================
-# APPROVE DEPOSIT
-# ============================================================
-
-def approve_deposit(
-    db: Session,
-    deposit_id: int,
-    admin_note: str | None = None,
-):
-    """
-    Approve a pending deposit and credit the user's MAIN wallet.
-
-    This operation is intentionally kept inside one database
-    transaction.
-    """
-
-    deposit = db.scalar(
-        select(Deposit)
-        .where(
-            Deposit.id == deposit_id
-        )
-        .with_for_update()
-    )
-
-    if not deposit:
-        raise HTTPException(
-            status_code=404,
-            detail="Deposit not found.",
-        )
-
-    if deposit.status != "PENDING":
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Deposit has already been "
-                f"{deposit.status.lower()}."
-            ),
-        )
-
-    if not deposit.payment_reference:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Deposit cannot be approved "
-                "until payment is confirmed."
-            ),
-        )
-
-    # ---------------------------------------------------------
-    # CREDIT MAIN WALLET
-    # ---------------------------------------------------------
-
-    wallet, transaction = credit_wallet(
-        db=db,
-        user_id=deposit.user_id,
-        amount=Decimal(str(deposit.amount)),
-        transaction_type="DEPOSIT",
-        description=(
-            f"Wallet deposit "
-            f"{deposit.reference}"
-        ),
-    )
-
-# ---------------------------------------------------------
-# UPDATE DEPOSIT
-# ---------------------------------------------------------
-
-    now = datetime.utcnow()
-
-    deposit.status = "APPROVED"
-    deposit.approved_at = now
-    deposit.admin_note = admin_note
-    deposit.transaction_reference = (
-        transaction.reference
-    )
-
-    db.commit()
-    db.refresh(deposit)
-    send_admin_deposit_approved_alert(
-        db=db,
-        deposit=deposit,
-    )
-    db.refresh(wallet)
-
-# ---------------------------------------------------------
-# SEND APPROVAL EMAIL
-# ---------------------------------------------------------
-
-    user = db.get(
-        User,
-        deposit.user_id,
-    )
-
-    if user and user.email:
-        send_deposit_approved_email(
-            to_email=user.email,
-            amount=deposit.amount,
-            deposit_reference=deposit.reference,
-            balance_after=wallet.available_balance,
-        )
-
-    return deposit
-
-# ============================================================
-# REJECT DEPOSIT
-# ============================================================
-
-def reject_deposit(
-    db: Session,
-    deposit_id: int,
-    rejection_reason: str,
-    admin_note: str | None = None,
-):
-    """
-    Reject a pending deposit.
-
-    A rejected deposit NEVER credits the wallet.
-    """
-
-    deposit = db.scalar(
-        select(Deposit)
-        .where(
-            Deposit.id == deposit_id
-        )
-        .with_for_update()
-    )
-
-    if not deposit:
-        raise HTTPException(
-            status_code=404,
-            detail="Deposit not found.",
-        )
-
-    if deposit.status != "PENDING":
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                f"Deposit has already been "
-                f"{deposit.status.lower()}."
-            ),
-        )
-
-    rejection_reason = rejection_reason.strip()
-
-    if not rejection_reason:
-        raise HTTPException(
-            status_code=400,
-            detail="Rejection reason is required.",
-        )
-
-    deposit.status = "REJECTED"
-    deposit.rejection_reason = rejection_reason
-    deposit.admin_note = admin_note
-    deposit.rejected_at = datetime.utcnow()
-
-    db.commit()
-    db.refresh(deposit)
-    send_admin_deposit_rejected_alert(
-        db=db,
-        deposit=deposit,
-    )
-
-# ---------------------------------------------------------
-# SEND REJECTION EMAIL
-# ---------------------------------------------------------
-
-    user = db.get(
-        User,
-        deposit.user_id,
-    )
-
-    if user and user.email:
-        send_deposit_rejected_email(
-            to_email=user.email,
-            amount=deposit.amount,
-            deposit_reference=deposit.reference,
-            reason=rejection_reason,
         )
 
     return deposit

@@ -13,6 +13,7 @@ from app.models.investment_plan import InvestmentPlan
 from app.models.investment import Investment
 from app.models.investment_payout import InvestmentPayout
 from app.models.notification import Notification
+from app.models.deposit_account import DepositAccount
 
 __all__ = [
     "User",

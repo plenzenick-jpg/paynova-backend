@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.dependencies import get_current_user
 
 from app.models.user import User
+from app.models.notification import Notification
 
 from app.schemas.notification import (
     NotificationResponse,
@@ -12,15 +13,13 @@ from app.schemas.notification import (
     NotificationMarkAllReadResponse,
     NotificationDeleteResponse,
     NotificationDeleteReadResponse,
+    NotificationPreferencesResponse,
+    NotificationPreferencesUpdateRequest,
 )
 
-from app.services.notification_service import (
-    get_user_notifications,
-    get_unread_notification_count,
-    mark_notification_as_read,
-    mark_all_notifications_as_read,
-    delete_notification,
-    delete_read_notifications,
+from app.services.notification_preferences_service import (
+    get_or_create_notification_preferences,
+    update_notification_preferences,
 )
 
 
@@ -38,26 +37,17 @@ router = APIRouter(
     "",
     response_model=list[NotificationResponse],
 )
-def notifications(
-    limit: int = Query(
-        default=50,
-        ge=1,
-        le=100,
-    ),
-    offset: int = Query(
-        default=0,
-        ge=0,
-    ),
-    current_user: User = Depends(
-        get_current_user
-    ),
+def get_notifications(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    return get_user_notifications(
-        db=db,
-        user_id=current_user.id,
-        limit=limit,
-        offset=offset,
+    return (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == current_user.id
+        )
+        .order_by(Notification.created_at.desc())
+        .all()
     )
 
 
@@ -69,15 +59,17 @@ def notifications(
     "/unread-count",
     response_model=NotificationUnreadCountResponse,
 )
-def unread_notification_count(
-    current_user: User = Depends(
-        get_current_user
-    ),
+def get_unread_count(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    count = get_unread_notification_count(
-        db=db,
-        user_id=current_user.id,
+    count = (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == current_user.id,
+            Notification.is_read.is_(False),
+        )
+        .count()
     )
 
     return {
@@ -91,20 +83,34 @@ def unread_notification_count(
 
 @router.patch(
     "/{notification_id}/read",
-    response_model=NotificationResponse,
 )
-def mark_as_read(
+def mark_notification_read(
     notification_id: int,
-    current_user: User = Depends(
-        get_current_user
-    ),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    return mark_notification_as_read(
-        db=db,
-        user_id=current_user.id,
-        notification_id=notification_id,
+    notification = (
+        db.query(Notification)
+        .filter(
+            Notification.id == notification_id,
+            Notification.user_id == current_user.id,
+        )
+        .first()
     )
+
+    if not notification:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+
+    notification.is_read = True
+
+    db.commit()
+
+    return {
+        "message": "Notification marked as read.",
+    }
 
 
 # ============================================================
@@ -115,16 +121,30 @@ def mark_as_read(
     "/read-all",
     response_model=NotificationMarkAllReadResponse,
 )
-def mark_all_as_read(
-    current_user: User = Depends(
-        get_current_user
-    ),
+def mark_all_notifications_read(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    return mark_all_notifications_as_read(
-        db=db,
-        user_id=current_user.id,
+    updated = (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == current_user.id,
+            Notification.is_read.is_(False),
+        )
+        .update(
+            {
+                Notification.is_read: True,
+            },
+            synchronize_session=False,
+        )
     )
+
+    db.commit()
+
+    return {
+        "message": "All notifications marked as read.",
+        "updated": updated,
+    }
 
 
 # ============================================================
@@ -135,18 +155,32 @@ def mark_all_as_read(
     "/{notification_id}",
     response_model=NotificationDeleteResponse,
 )
-def delete_one(
+def delete_notification(
     notification_id: int,
-    current_user: User = Depends(
-        get_current_user
-    ),
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    return delete_notification(
-        db=db,
-        user_id=current_user.id,
-        notification_id=notification_id,
+    notification = (
+        db.query(Notification)
+        .filter(
+            Notification.id == notification_id,
+            Notification.user_id == current_user.id,
+        )
+        .first()
     )
+
+    if not notification:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Notification not found.",
+        )
+
+    db.delete(notification)
+    db.commit()
+
+    return {
+        "message": "Notification deleted.",
+    }
 
 
 # ============================================================
@@ -157,13 +191,78 @@ def delete_one(
     "/read",
     response_model=NotificationDeleteReadResponse,
 )
-def delete_read(
-    current_user: User = Depends(
-        get_current_user
-    ),
+def delete_read_notifications(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
-    return delete_read_notifications(
+    deleted = (
+        db.query(Notification)
+        .filter(
+            Notification.user_id == current_user.id,
+            Notification.is_read.is_(True),
+        )
+        .delete(
+            synchronize_session=False,
+        )
+    )
+
+    db.commit()
+
+    return {
+        "message": "Read notifications deleted.",
+        "deleted": deleted,
+    }
+
+
+# ============================================================
+# GET PREFERENCES
+# ============================================================
+
+@router.get(
+    "/preferences",
+    response_model=NotificationPreferencesResponse,
+)
+def get_notification_preferences(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    preferences = get_or_create_notification_preferences(
+        db,
+        current_user.id,
+    )
+
+    return {
+        "emailNotifications": preferences.email_notifications,
+        "transactionAlerts": preferences.transaction_alerts,
+        "securityAlerts": True,
+        "taskNotifications": preferences.task_notifications,
+    }
+
+
+# ============================================================
+# UPDATE PREFERENCES
+# ============================================================
+
+@router.put(
+    "/preferences",
+    response_model=NotificationPreferencesResponse,
+)
+def update_preferences(
+    payload: NotificationPreferencesUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    preferences = update_notification_preferences(
         db=db,
         user_id=current_user.id,
+        email_notifications=payload.emailNotifications,
+        transaction_alerts=payload.transactionAlerts,
+        task_notifications=payload.taskNotifications,
     )
+
+    return {
+        "emailNotifications": preferences.email_notifications,
+        "transactionAlerts": preferences.transaction_alerts,
+        "securityAlerts": True,
+        "taskNotifications": preferences.task_notifications,
+    }

@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+    <meta
+        name="color-scheme"
+        content="light"
+    >
+    <title>New Task Submission — PayNova</title>
+</head>
+
+<body style="
+    margin:0;
+    padding:0;
+    background:#f2f6f4;
+    font-family:Arial,Helvetica,sans-serif;
+    color:#18221d;
+">
+
+    <div style="
+        width:100%;
+        padding:32px 14px;
+        box-sizing:border-box;
+    ">
+
+        <div style="
+            max-width:640px;
+            margin:0 auto;
+            background:#ffffff;
+            border:1px solid #dfe9e3;
+            border-radius:24px;
+            overflow:hidden;
+        ">
+
+            <!-- HEADER -->
+            <div style="
+                padding:28px 30px;
+                background:#0d2117;
+            ">
+
+                <table
+                    width="100%"
+                    cellpadding="0"
+                    cellspacing="0"
+                    border="0"
+                >
+                    <tr>
+
+                        <td>
+                            <div style="
+                                font-size:24px;
+                                line-height:1;
+                                font-weight:900;
+                                letter-spacing:-0.8px;
+                                color:#ffffff;
+                            ">
+                                Pay<span style="
+                                    color:#35c878;
+                                ">Nova</span>
+                            </div>
+
+                            <div style="
+                                margin-top:7px;
+                                color:#9bb3a5;
+                                font-size:12px;
+                                line-height:1.5;
+                            ">
+                                Admin Notification Center
+                            </div>
+                        </td>
+
+                        <td
+                            align="right"
+                            valign="middle"
+                        >
+                            <div style="
+                                width:38px;
+                                height:38px;
+                                line-height:38px;
+                                text-align:center;
+                                background:#0891b2;
+                                color:#ffffff;
+                                border-radius:12px;
+                                font-size:17px;
+                                font-weight:900;
+                            ">
+                                PN
+                            </div>
+                        </td>
+
+                    </tr>
+                </table>
+
+            </div>
+
+
+            <!-- CONTENT -->
+            <div style="
+                padding:34px 30px;
+            ">
+
+                <!-- STATUS -->
+                <div style="
+                    display:inline-block;
+                    margin:0 0 24px;
+                    padding:8px 14px;
+                    background:#0891b2;
+                    color:#ffffff;
+                    border-radius:999px;
+                    font-size:11px;
+                    font-weight:800;
+                    letter-spacing:0.8px;
+                ">
+                    PENDING VERIFICATION
+                </div>
+
+
+                <!-- ICON -->
+                <div style="
+                    font-size:38px;
+                    line-height:1;
+                    margin-bottom:18px;
+                ">
+                    📋
+                </div>
+
+
+                <!-- TITLE -->
+                <h1 style="
+                    margin:0 0 12px;
+                    font-size:25px;
+                    line-height:1.3;
+                    letter-spacing:-0.4px;
+                    color:#18221d;
+                ">
+                    New Task Submission
+                </h1>
+
+
+                <!-- MESSAGE -->
+                <p style="
+                    margin:0 0 28px;
+                    color:#66736c;
+                    font-size:14px;
+                    line-height:1.7;
+                ">
+                    A user has submitted a completed task that
+                    requires administrative verification before
+                    the submission can be approved and rewarded.
+                </p>
+
+
+                <!-- DETAILS CARD -->
+                <div style="
+                    padding:20px;
+                    background:#f3fbfc;
+                    border:1px solid #d4eef2;
+                    border-radius:18px;
+                ">
+
+                    <table
+                        width="100%"
+                        cellpadding="0"
+                        cellspacing="0"
+                        border="0"
+                        style="border-collapse:collapse;"
+                    >
+
+                        <!-- USER ID -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                                width:42%;
+                            ">
+                                User ID
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:14px;
+                                font-weight:700;
+                                text-align:right;
+                            ">
+                                #{{ user_id }}
+                            </td>
+                        </tr>
+
+
+                        <!-- EMAIL -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                User Email
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:14px;
+                                font-weight:700;
+                                text-align:right;
+                                word-break:break-word;
+                            ">
+                                {{ user_email }}
+                            </td>
+                        </tr>
+
+
+                        <!-- TASK NAME -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Task
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:14px;
+                                font-weight:700;
+                                text-align:right;
+                                word-break:break-word;
+                            ">
+                                {{ task_name }}
+                            </td>
+                        </tr>
+
+
+                        <!-- TASK ID -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Task ID
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:13px;
+                                font-weight:700;
+                                text-align:right;
+                            ">
+                                #{{ task_id }}
+                            </td>
+                        </tr>
+
+
+                        <!-- REWARD -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Task Reward
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#0891b2;
+                                font-size:15px;
+                                font-weight:800;
+                                text-align:right;
+                            ">
+                                ₦{{ reward }}
+                            </td>
+                        </tr>
+
+
+                        <!-- SUBMISSION ID -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Submission ID
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:13px;
+                                font-weight:700;
+                                text-align:right;
+                                word-break:break-word;
+                            ">
+                                {{ submission_id }}
+                            </td>
+                        </tr>
+
+
+                        <!-- SUBMITTED -->
+                        <tr>
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Submitted
+                            </td>
+
+                            <td style="
+                                padding:13px 0;
+                                border-bottom:1px solid #e2f0f2;
+                                color:#18221d;
+                                font-size:13px;
+                                font-weight:700;
+                                text-align:right;
+                            ">
+                                {{ submitted_at }}
+                            </td>
+                        </tr>
+
+
+                        <!-- STATUS -->
+                        <tr>
+                            <td style="
+                                padding:13px 0 0;
+                                color:#7a857f;
+                                font-size:13px;
+                            ">
+                                Status
+                            </td>
+
+                            <td style="
+                                padding:13px 0 0;
+                                color:#0891b2;
+                                font-size:14px;
+                                font-weight:800;
+                                text-align:right;
+                            ">
+                                Pending Verification
+                            </td>
+                        </tr>
+
+                    </table>
+
+                </div>
+
+
+                <!-- ACTION NOTICE -->
+                <div style="
+                    margin-top:20px;
+                    padding:16px 18px;
+                    background:#ecfeff;
+                    border:1px solid #c8eef2;
+                    border-radius:14px;
+                    color:#176477;
+                    font-size:13px;
+                    line-height:1.6;
+                ">
+                    <strong>⚡ Verification required</strong>
+                    <br>
+                    Review the user's submitted proof and task
+                    requirements from the PayNova administration
+                    panel before approving or rejecting the
+                    submission.
+                </div>
+
+
+                <!-- ACTION BUTTON -->
+                <div style="
+                    margin-top:24px;
+                    text-align:center;
+                ">
+
+                    <a
+                        href="{{ review_url }}"
+                        style="
+                            display:inline-block;
+                            padding:14px 24px;
+                            background:#0891b2;
+                            color:#ffffff;
+                            text-decoration:none;
+                            border-radius:12px;
+                            font-size:14px;
+                            font-weight:800;
+                        "
+                    >
+                        Review Submission →
+                    </a>
+
+                </div>
+
+
+                <!-- FOOTNOTE -->
+                <p style="
+                    margin:22px 0 0;
+                    color:#89958e;
+                    font-size:12px;
+                    line-height:1.6;
+                ">
+                    This notification is intended for PayNova
+                    administrators only. Task rewards should only
+                    be credited after the submission has been
+                    successfully verified and approved.
+                </p>
+
+            </div>
+
+
+            <!-- FOOTER -->
+            <div style="
+                padding:22px 30px;
+                background:#f7faf8;
+                border-top:1px solid #e5ece8;
+                text-align:center;
+            ">
+
+                <div style="
+                    color:#168A45;
+                    font-size:14px;
+                    font-weight:800;
+                ">
+                    PayNova
+                </div>
+
+                <div style="
+                    margin-top:6px;
+                    color:#89958e;
+                    font-size:11px;
+                    line-height:1.6;
+                ">
+                    Automated administrative notification.
+                    <br>
+                    This message was generated by PayNova.
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</body>
+</html>

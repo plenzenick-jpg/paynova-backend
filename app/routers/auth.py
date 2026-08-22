@@ -1,10 +1,16 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Request,
+    status,
+)
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import create_access_token
-
 from app.core.dependencies import get_current_user
 
 from app.models.user import User
@@ -21,6 +27,11 @@ from app.services.auth_service import (
     get_user_by_email,
 )
 
+from app.services.admin_alert_service import (
+    send_admin_new_user_alert,
+    send_admin_new_signin_alert,
+)
+
 from app.schemas.password_reset import (
     ForgotPasswordRequest,
     ForgotPasswordResponse,
@@ -31,15 +42,12 @@ from app.schemas.password_reset import (
 from app.services.password_reset_service import (
     request_password_reset,
     reset_password,
+    change_password,
 )
 
 from app.schemas.change_password import (
     ChangePasswordRequest,
     ChangePasswordResponse,
-)
-
-from app.services.password_reset_service import (
-    change_password,
 )
 
 
@@ -60,6 +68,7 @@ router = APIRouter(
 )
 def register(
     data: RegisterRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
     # --------------------------------------------------------
@@ -67,13 +76,13 @@ def register(
     # --------------------------------------------------------
 
     existing_user = get_user_by_email(
-        db,
-        data.email,
+        db=db,
+        email=data.email,
     )
 
     if existing_user:
         raise HTTPException(
-            status_code=409,
+            status_code=status.HTTP_409_CONFLICT,
             detail=(
                 "An account with this email "
                 "already exists."
@@ -85,7 +94,6 @@ def register(
     # --------------------------------------------------------
 
     try:
-
         user = create_user(
             db=db,
             email=data.email,
@@ -95,26 +103,126 @@ def register(
             referral_code=data.referral_code,
         )
 
+        # ----------------------------------------------------
+        # COMMIT REGISTRATION
+        # ----------------------------------------------------
+
         db.commit()
+
+        # ----------------------------------------------------
+        # REFRESH USER
+        # ----------------------------------------------------
 
         db.refresh(user)
 
-        return user
-
     except ValueError as error:
-
         db.rollback()
 
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
         )
 
     except Exception:
-
         db.rollback()
-
         raise
+
+    # --------------------------------------------------------
+    # ADMIN NEW USER ALERT
+    # --------------------------------------------------------
+    #
+    # The database transaction has already succeeded.
+    #
+    # The email is therefore sent only after successful
+    # registration.
+    #
+    # BackgroundTasks prevents email delivery from delaying
+    # the registration response.
+    # --------------------------------------------------------
+
+    background_tasks.add_task(
+        _send_new_user_alert_safely,
+        user.id,
+        user.email,
+        user.first_name,
+        user.last_name,
+    )
+
+    # --------------------------------------------------------
+    # RETURN USER
+    # --------------------------------------------------------
+
+    return user
+
+
+# ============================================================
+# SAFE BACKGROUND EMAIL HELPERS
+# ============================================================
+
+def _send_new_user_alert_safely(
+    user_id: int,
+    user_email: str,
+    first_name: str,
+    last_name: str,
+):
+    """
+    Send the admin new-user alert safely.
+
+    Email delivery must never cause the registration request
+    to fail.
+    """
+
+    try:
+        send_admin_new_user_alert(
+            user_id=user_id,
+            user_email=user_email,
+            first_name=first_name,
+            last_name=last_name,
+        )
+
+    except Exception:
+        # ----------------------------------------------------
+        # EMAIL IS NON-CRITICAL
+        # ----------------------------------------------------
+        #
+        # The admin_alert_service is responsible for logging
+        # its own delivery errors.
+        #
+        # Never allow an email failure to affect registration.
+        # ----------------------------------------------------
+
+        return
+
+
+def _send_new_signin_alert_safely(
+    user_id: int,
+    user_email: str,
+    first_name: str,
+    last_name: str,
+    ip_address: str | None,
+):
+    """
+    Send the admin sign-in alert safely.
+
+    Email delivery must never cause the login request
+    to fail.
+    """
+
+    try:
+        send_admin_new_signin_alert(
+            user_id=user_id,
+            user_email=user_email,
+            first_name=first_name,
+            last_name=last_name,
+            ip_address=ip_address,
+        )
+
+    except Exception:
+        # ----------------------------------------------------
+        # EMAIL IS NON-CRITICAL
+        # ----------------------------------------------------
+
+        return
 
 
 # ============================================================
@@ -123,20 +231,39 @@ def register(
 
 @router.post("/login")
 def login(
+    request: Request,
     data: LoginRequest,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
+    # --------------------------------------------------------
+    # AUTHENTICATE USER
+    # --------------------------------------------------------
+
     user = authenticate_user(
-        db,
-        data.email,
-        data.password,
+        db=db,
+        email=data.email,
+        password=data.password,
     )
 
     if not user:
         raise HTTPException(
-            status_code=401,
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
         )
+
+    # --------------------------------------------------------
+    # GET CLIENT IP
+    # --------------------------------------------------------
+
+    client_ip = None
+
+    if request.client:
+        client_ip = request.client.host
+
+    # --------------------------------------------------------
+    # CREATE ACCESS TOKEN
+    # --------------------------------------------------------
 
     access_token = create_access_token(
         user_id=user.id,
@@ -144,6 +271,27 @@ def login(
         secret=settings.jwt_secret,
         token_version=user.token_version,
     )
+
+    # --------------------------------------------------------
+    # ADMIN SIGN-IN ALERT
+    # --------------------------------------------------------
+    #
+    # Send this in the background so authentication remains
+    # fast even if Resend is slow or temporarily unavailable.
+    # --------------------------------------------------------
+
+    background_tasks.add_task(
+        _send_new_signin_alert_safely,
+        user.id,
+        user.email,
+        user.first_name,
+        user.last_name,
+        client_ip,
+    )
+
+    # --------------------------------------------------------
+    # RETURN LOGIN RESPONSE
+    # --------------------------------------------------------
 
     return {
         "message": "Login successful",
@@ -182,7 +330,7 @@ def forgot_password(
         "message": (
             "If an account exists with this email, "
             "a password reset message has been sent."
-        )
+        ),
     }
 
 
@@ -206,7 +354,7 @@ def reset_password_endpoint(
     )
 
     return {
-        "message": "Password reset successfully."
+        "message": "Password reset successfully.",
     }
 
 
@@ -221,7 +369,7 @@ def reset_password_endpoint(
 def change_password_endpoint(
     data: ChangePasswordRequest,
     current_user: User = Depends(
-        get_current_user
+        get_current_user,
     ),
     db: Session = Depends(get_db),
 ):
@@ -234,5 +382,5 @@ def change_password_endpoint(
     )
 
     return {
-        "message": "Password changed successfully."
+        "message": "Password changed successfully.",
     }

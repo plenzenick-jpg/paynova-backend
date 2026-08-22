@@ -4,16 +4,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password, verify_password
+
 from app.models.user import User
 from app.models.wallet import Wallet
 
 from app.services.wallet_service import credit_wallet
+
 from app.services.referral_service import (
     generate_referral_code,
     create_referral,
-)
-from app.services.admin_alert_service import (
-    send_admin_new_user_alert,
 )
 
 
@@ -25,8 +24,14 @@ def get_user_by_email(
     db: Session,
     email: str,
 ):
+    """
+    Retrieve a user by email address.
+    """
+
+    email = email.strip().lower()
+
     statement = select(User).where(
-        User.email == email.lower()
+        User.email == email
     )
 
     return db.scalar(statement)
@@ -44,12 +49,45 @@ def create_user(
     last_name: str,
     referral_code: str | None = None,
 ):
+    """
+    Create a new PayNova user.
+
+    This function:
+    - Creates the user
+    - Generates a referral code
+    - Creates the user's wallet
+    - Gives the signup bonus
+    - Creates the referral relationship
+
+    The database transaction is committed by the caller.
+    Admin email notifications should therefore be sent
+    after the transaction has successfully committed.
+    """
+
     # --------------------------------------------------------
-    # NORMALIZE REFERRAL CODE
+    # NORMALIZE INPUT
     # --------------------------------------------------------
+
+    email = email.strip().lower()
+    first_name = first_name.strip()
+    last_name = last_name.strip()
 
     if referral_code:
         referral_code = referral_code.strip().upper()
+
+    # --------------------------------------------------------
+    # CHECK EXISTING USER
+    # --------------------------------------------------------
+
+    existing_user = get_user_by_email(
+        db=db,
+        email=email,
+    )
+
+    if existing_user:
+        raise ValueError(
+            "A user with this email already exists."
+        )
 
     # --------------------------------------------------------
     # VALIDATE REFERRAL CODE
@@ -73,7 +111,7 @@ def create_user(
     # --------------------------------------------------------
 
     user = User(
-        email=email.lower(),
+        email=email,
         password_hash=hash_password(password),
         first_name=first_name,
         last_name=last_name,
@@ -81,10 +119,12 @@ def create_user(
     )
 
     db.add(user)
+
+    # Generate user ID without committing yet.
     db.flush()
 
     # --------------------------------------------------------
-    # GENERATE USER'S OWN REFERRAL CODE
+    # GENERATE USER REFERRAL CODE
     # --------------------------------------------------------
 
     user.referral_code = generate_referral_code(
@@ -99,11 +139,12 @@ def create_user(
 
     wallet = Wallet(
         user_id=user.id,
-        main_balance=0,
-        available_balance=0,
+        main_balance=Decimal("0.00"),
+        available_balance=Decimal("0.00"),
     )
 
     db.add(wallet)
+
     db.flush()
 
     # --------------------------------------------------------
@@ -113,7 +154,7 @@ def create_user(
     credit_wallet(
         db=db,
         user_id=user.id,
-        amount=Decimal("500"),
+        amount=Decimal("500.00"),
         transaction_type="SIGNUP_BONUS",
         description="PayNova new user signup bonus",
     )
@@ -131,15 +172,14 @@ def create_user(
         )
 
     # --------------------------------------------------------
-    # RETURN USER
+    # REFRESH USER
     # --------------------------------------------------------
 
     db.refresh(user)
 
-    send_admin_new_user_alert(
-        db=db,
-        user=user,
-    )
+    # --------------------------------------------------------
+    # RETURN USER
+    # --------------------------------------------------------
 
     return user
 
@@ -153,19 +193,35 @@ def authenticate_user(
     email: str,
     password: str,
 ):
+    """
+    Authenticate a user.
+
+    Returns:
+        User object when authentication succeeds.
+        None when authentication fails.
+    """
+
     user = get_user_by_email(
-        db,
-        email,
+        db=db,
+        email=email,
     )
 
     if not user:
         return None
+
+    # --------------------------------------------------------
+    # VERIFY PASSWORD
+    # --------------------------------------------------------
 
     if not verify_password(
         password,
         user.password_hash,
     ):
         return None
+
+    # --------------------------------------------------------
+    # CHECK ACCOUNT STATUS
+    # --------------------------------------------------------
 
     if not user.is_active:
         return None

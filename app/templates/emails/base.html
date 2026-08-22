@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <meta
+        name="color-scheme"
+        content="light"
+    >
+
+    <meta
+        name="supported-color-schemes"
+        content="light"
+    >
+
+    <title>
+        {% block title %}
+            PayNova
+        {% endblock %}
+    </title>
+
+</head>
+
+
+<body style="
+    margin:0;
+    padding:0;
+    background:#f2f6f4;
+    font-family:Arial,Helvetica,sans-serif;
+    color:#18221d;
+">
+
+
+    <!-- ====================================================== -->
+    <!-- OUTER CONTAINER -->
+    <!-- ====================================================== -->
+
+    <div style="
+        width:100%;
+        padding:32px 14px;
+        box-sizing:border-box;
+    ">
+
+
+        <!-- ================================================== -->
+        <!-- EMAIL CARD -->
+        <!-- ================================================== -->
+
+        <div style="
+            max-width:640px;
+            margin:0 auto;
+            background:#ffffff;
+            border:1px solid #dfe9e3;
+            border-radius:24px;
+            overflow:hidden;
+        ">
+
+
+            <!-- ============================================== -->
+            <!-- HEADER -->
+            <!-- ============================================== -->
+
+            <div style="
+                padding:28px 30px;
+                background:#0d2117;
+            ">
+
+                <table
+                    width="100%"
+                    cellpadding="0"
+                    cellspacing="0"
+                    border="0"
+                    role="presentation"
+                    style="
+                        width:100%;
+                    "
+                >
+
+                    <tr>
+
+                        <!-- BRAND -->
+
+                        <td
+                            valign="middle"
+                        >
+
+                            <div style="
+                                font-size:24px;
+                                line-height:1;
+                                font-weight:900;
+                                letter-spacing:-0.8px;
+                                color:#ffffff;
+                            ">
+                                Pay<span style="
+                                    color:#35c878;
+                                ">Nova</span>
+                            </div>
+
+
+                            <div style="
+                                margin-top:7px;
+                                color:#9bb3a5;
+                                font-size:12px;
+                                line-height:1.5;
+                            ">
+
+                                {% block header_subtitle %}
+                                    Admin Notification Center
+                                {% endblock %}
+
+                            </div>
+
+                        </td>
+
+
+                        <!-- BRAND MARK -->
+
+                        <td
+                            align="right"
+                            valign="middle"
+                        >
+
+                            <div style="
+                                width:38px;
+                                height:38px;
+                                line-height:38px;
+                                text-align:center;
+                                background:#168A45;
+                                color:#ffffff;
+                                border-radius:12px;
+                                font-size:15px;
+                                font-weight:900;
+                            ">
+                                PN
+                            </div>
+
+                        </td>
+
+                    </tr>
+
+                </table>
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- MAIN CONTENT -->
+            <!-- ============================================== -->
+
+            <div style="
+                padding:34px 30px;
+            ">
+
+                {% block content %}
+
+                {% endblock %}
+
+            </div>
+
+
+            <!-- ============================================== -->
+            <!-- FOOTER -->
+            <!-- ============================================== -->
+
+            <div style="
+                padding:22px 30px;
+                background:#f7faf8;
+                border-top:1px solid #e5ece8;
+                text-align:center;
+            ">
+
+                <div style="
+                    color:#168A45;
+                    font-size:14px;
+                    font-weight:800;
+                ">
+                    PayNova
+                </div>
+
+
+                <div style="
+                    margin-top:6px;
+                    color:#89958e;
+                    font-size:11px;
+                    line-height:1.6;
+                ">
+
+                    {% block footer_message %}
+                        Automated administrative notification.
+                        <br>
+                        This message was generated by PayNova.
+                    {% endblock %}
+
+                </div>
+
+
+                <div style="
+                    margin-top:12px;
+                    color:#a1aaa5;
+                    font-size:10px;
+                ">
+
+                    © {{ current_year }} PayNova
+
+                </div>
+
+            </div>
+
+
+        </div>
+
+    </div>
+
+</body>
+
+</html>

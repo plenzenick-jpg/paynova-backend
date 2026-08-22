@@ -1,12 +1,12 @@
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean,
     DateTime,
     ForeignKey,
     Integer,
     String,
     Text,
+    Boolean,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -22,19 +22,11 @@ class Notification(Base):
         index=True,
     )
 
-    # =========================================================
-    # USER
-    # =========================================================
-
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
-
-    # =========================================================
-    # NOTIFICATION TYPE
-    # =========================================================
 
     type: Mapped[str] = mapped_column(
         String(50),
@@ -42,12 +34,8 @@ class Notification(Base):
         index=True,
     )
 
-    # =========================================================
-    # CONTENT
-    # =========================================================
-
     title: Mapped[str] = mapped_column(
-        String(200),
+        String(255),
         nullable=False,
     )
 
@@ -55,10 +43,6 @@ class Notification(Base):
         Text,
         nullable=False,
     )
-
-    # =========================================================
-    # OPTIONAL REFERENCE
-    # =========================================================
 
     reference_type: Mapped[str | None] = mapped_column(
         String(50),
@@ -70,20 +54,12 @@ class Notification(Base):
         nullable=True,
     )
 
-    # =========================================================
-    # READ STATUS
-    # =========================================================
-
     is_read: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,
         index=True,
     )
-
-    # =========================================================
-    # TIMESTAMP
-    # =========================================================
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime,

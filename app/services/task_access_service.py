@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,7 +11,7 @@ from app.services.wallet_service import debit_wallet
 from app.services.referral_service import qualify_referral
 
 
-MIN_TASK_ACCESS_PRICE = 750
+MIN_TASK_ACCESS_PRICE = Decimal("750.00")
 
 
 # ============================================================
@@ -20,6 +21,11 @@ MIN_TASK_ACCESS_PRICE = 750
 def get_active_plans(
     db: Session,
 ):
+    """
+    Return all active Task Access Plans that can currently
+    be offered to users.
+    """
+
     return db.scalars(
         select(TaskAccessPlan)
         .where(
@@ -36,21 +42,41 @@ def get_active_plans(
 # GET ACTIVE USER ACCESS
 # ============================================================
 
-def get_active_access(
-    db: Session,
-    user_id: int,
-):
-    return db.scalar(
-        select(UserTaskAccess)
-        .where(
-            UserTaskAccess.user_id == user_id,
-            UserTaskAccess.is_active.is_(True),
-        )
-        .order_by(
-            UserTaskAccess.created_at.desc()
-        )
-    )
 
+    def get_active_access(
+        db: Session,
+        user_id: int,
+    ):
+        now = datetime.utcnow()
+
+        access = db.scalar(
+            select(UserTaskAccess)
+            .where(
+                UserTaskAccess.user_id == user_id,
+                UserTaskAccess.is_active.is_(True),
+            )
+            .order_by(
+                UserTaskAccess.created_at.desc()
+            )
+        )
+
+        if not access:
+            return None
+
+    # --------------------------------------------------------
+    # EXPIRED ACCESS
+    # --------------------------------------------------------
+
+        if (
+            access.expires_at is not None
+            and access.expires_at <= now
+        ):
+            access.is_active = False
+            db.commit()
+
+            return None
+
+        return access
 
 # ============================================================
 # GET USER ACCESS
@@ -79,8 +105,18 @@ def has_task_access(
         user_id=user_id,
     )
 
-    return access is not None
+    if not access:
+        return False
 
+    if (
+        access.expires_at is not None
+        and access.expires_at <= datetime.utcnow()
+    ):
+        access.is_active = False
+        db.commit()
+        return False
+
+    return True
 
 # ============================================================
 # CREATE TASK ACCESS
@@ -93,20 +129,37 @@ def create_task_access(
     amount_paid: int,
     payment_reference: str | None = None,
 ):
+    plan = db.scalar(
+        select(TaskAccessPlan).where(
+            TaskAccessPlan.id == task_access_plan_id
+        )
+    )
+
+    if not plan:
+        raise ValueError(
+            "Task access plan not found."
+        )
+
+    now = datetime.utcnow()
+
     access = UserTaskAccess(
         user_id=user_id,
         task_access_plan_id=task_access_plan_id,
         amount_paid=amount_paid,
         payment_reference=payment_reference,
         is_active=True,
-        activated_at=datetime.utcnow(),
+        activated_at=now,
+        expires_at=(
+            now + timedelta(
+                days=plan.duration_days
+            )
+        ),
     )
 
     db.add(access)
     db.flush()
 
     return access
-
 
 # ============================================================
 # PURCHASE TASK ACCESS PLAN
@@ -178,8 +231,8 @@ def purchase_access_plan(
     access = create_task_access(
         db=db,
         user_id=user_id,
-        task_access_plan_id=plan.id,
-        amount_paid=int(plan.price),
+        plan=plan,
+        amount_paid=plan.price,
         payment_reference=transaction.reference,
     )
 

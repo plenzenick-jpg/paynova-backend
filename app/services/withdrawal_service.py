@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from app.models.withdrawal import Withdrawal
 from app.models.withdrawal_account import WithdrawalAccount
 from app.models.user import User
+from app.models.system_settings import SystemSettings
 
 from app.services.wallet_service import (
     debit_wallet,
@@ -16,19 +17,12 @@ from app.services.wallet_service import (
     debit_investment_balance,
 )
 
-from app.services.email_service import (
-    send_withdrawal_approved_email,
-    send_withdrawal_rejected_email,
-    send_withdrawal_completed_email,
-)
-
 from app.services.admin_alert_service import (
+    send_admin_withdrawal_alert,
     send_admin_withdrawal_approved_alert,
     send_admin_withdrawal_rejected_alert,
+    send_admin_withdrawal_completed_alert,
 )
-
-
-MINIMUM_WITHDRAWAL = Decimal("7500.00")
 
 
 # ============================================================
@@ -37,9 +31,59 @@ MINIMUM_WITHDRAWAL = Decimal("7500.00")
 
 def create_withdrawal_reference() -> str:
     """
-    Create a unique PayNova withdrawal reference.
+    Generate a unique PayNova withdrawal reference.
     """
+
     return f"WD-{uuid4().hex[:16].upper()}"
+
+
+# ============================================================
+# SYSTEM SETTINGS
+# ============================================================
+
+def get_system_settings(
+    db: Session,
+) -> SystemSettings:
+    """
+    Return the current PayNova system settings.
+    """
+
+    system_settings = (
+        db.query(SystemSettings)
+        .order_by(
+            SystemSettings.id.asc()
+        )
+        .first()
+    )
+
+    if not system_settings:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "PayNova system settings are "
+                "currently unavailable."
+            ),
+        )
+
+    return system_settings
+
+
+# ============================================================
+# GET USER
+# ============================================================
+
+def get_user(
+    db: Session,
+    user_id: int,
+) -> User | None:
+    """
+    Get a PayNova user by ID.
+    """
+
+    return db.get(
+        User,
+        user_id,
+    )
 
 
 # ============================================================
@@ -56,38 +100,74 @@ def create_withdrawal(
     Create a pending withdrawal request.
 
     IMPORTANT:
-    The user's balance is NOT deducted here.
+    The user's balance is NOT deducted when the withdrawal
+    is created.
 
-    Balance deduction happens only when an admin approves
-    the withdrawal.
+    Balance deduction occurs only after administrator approval.
     """
 
     amount = Decimal(str(amount))
 
     # --------------------------------------------------------
-    # VALIDATE AMOUNT
+    # SYSTEM SETTINGS
     # --------------------------------------------------------
 
-    if amount < MINIMUM_WITHDRAWAL:
+    system_settings = get_system_settings(
+        db=db,
+    )
+
+    # --------------------------------------------------------
+    # WITHDRAWALS ENABLED
+    # --------------------------------------------------------
+
+    if not system_settings.withdrawals_enabled:
         raise HTTPException(
-            status_code=400,
+            status_code=503,
             detail=(
-                f"Minimum withdrawal amount is "
-                f"₦{MINIMUM_WITHDRAWAL:,.2f}."
+                "Withdrawals are currently disabled. "
+                "Please try again later."
             ),
         )
+
+    # --------------------------------------------------------
+    # AMOUNT VALIDATION
+    # --------------------------------------------------------
 
     if amount <= Decimal("0.00"):
         raise HTTPException(
             status_code=400,
-            detail="Withdrawal amount must be greater than zero.",
+            detail=(
+                "Withdrawal amount must be "
+                "greater than zero."
+            ),
         )
 
     # --------------------------------------------------------
-    # VALIDATE BALANCE TYPE
+    # MINIMUM WITHDRAWAL
     # --------------------------------------------------------
 
-    balance_type = str(balance_type).upper()
+    minimum_withdrawal = Decimal(
+        str(
+            system_settings.minimum_withdrawal
+        )
+    )
+
+    if amount < minimum_withdrawal:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Minimum withdrawal amount is "
+                f"₦{minimum_withdrawal:,.2f}."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # NORMALIZE BALANCE TYPE
+    # --------------------------------------------------------
+
+    balance_type = str(
+        balance_type
+    ).upper().strip()
 
     allowed_balance_types = {
         "MAIN",
@@ -98,11 +178,36 @@ def create_withdrawal(
     if balance_type not in allowed_balance_types:
         raise HTTPException(
             status_code=400,
-            detail="Invalid withdrawal balance type.",
+            detail=(
+                "Invalid withdrawal balance type."
+            ),
         )
 
     # --------------------------------------------------------
-    # GET WITHDRAWAL ACCOUNT
+    # USER
+    # --------------------------------------------------------
+
+    user = get_user(
+        db=db,
+        user_id=user_id,
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="User not found.",
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Your account is currently inactive."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # WITHDRAWAL ACCOUNT
     # --------------------------------------------------------
 
     account = db.scalar(
@@ -125,7 +230,8 @@ def create_withdrawal(
         raise HTTPException(
             status_code=400,
             detail=(
-                "Your withdrawal account is currently inactive."
+                "Your withdrawal account is "
+                "currently inactive."
             ),
         )
 
@@ -133,8 +239,9 @@ def create_withdrawal(
         raise HTTPException(
             status_code=400,
             detail=(
-                "Your withdrawal account must be verified "
-                "before requesting a withdrawal."
+                "Your withdrawal account must be "
+                "verified before requesting "
+                "a withdrawal."
             ),
         )
 
@@ -156,8 +263,8 @@ def create_withdrawal(
             status_code=400,
             detail=(
                 "You already have a pending withdrawal. "
-                "Please wait for it to be processed before "
-                "creating another withdrawal."
+                "Please wait for it to be processed "
+                "before creating another withdrawal."
             ),
         )
 
@@ -176,6 +283,10 @@ def create_withdrawal(
 
     db.add(withdrawal)
 
+    # --------------------------------------------------------
+    # SAVE
+    # --------------------------------------------------------
+
     try:
         db.commit()
         db.refresh(withdrawal)
@@ -183,6 +294,26 @@ def create_withdrawal(
     except Exception:
         db.rollback()
         raise
+
+    # --------------------------------------------------------
+    # ADMIN EMAIL
+    # --------------------------------------------------------
+    #
+    # Email failure must NEVER invalidate the withdrawal.
+    # The withdrawal has already been committed.
+    # --------------------------------------------------------
+
+    try:
+        if user.email:
+            send_admin_withdrawal_alert(
+                user_id=user.id,
+                user_email=user.email,
+                amount=withdrawal.amount,
+                withdrawal_reference=withdrawal.reference,
+            )
+
+    except Exception:
+        pass
 
     return withdrawal
 
@@ -195,6 +326,10 @@ def get_user_withdrawals(
     db: Session,
     user_id: int,
 ):
+    """
+    Return all withdrawals belonging to the user.
+    """
+
     statement = (
         select(Withdrawal)
         .where(
@@ -205,7 +340,9 @@ def get_user_withdrawals(
         )
     )
 
-    return db.scalars(statement).all()
+    return db.scalars(
+        statement
+    ).all()
 
 
 # ============================================================
@@ -217,6 +354,10 @@ def get_user_withdrawal(
     user_id: int,
     withdrawal_id: int,
 ):
+    """
+    Return one withdrawal belonging to the user.
+    """
+
     withdrawal = db.scalar(
         select(Withdrawal)
         .where(
@@ -242,6 +383,10 @@ def get_withdrawal_account(
     db: Session,
     user_id: int,
 ):
+    """
+    Return the user's withdrawal account.
+    """
+
     return db.scalar(
         select(WithdrawalAccount)
         .where(
@@ -257,6 +402,11 @@ def get_withdrawal_account(
 def get_pending_withdrawals(
     db: Session,
 ):
+    """
+    Return all pending withdrawals awaiting
+    administrator review.
+    """
+
     statement = (
         select(Withdrawal)
         .where(
@@ -267,7 +417,9 @@ def get_pending_withdrawals(
         )
     )
 
-    return db.scalars(statement).all()
+    return db.scalars(
+        statement
+    ).all()
 
 
 # ============================================================
@@ -279,6 +431,19 @@ def approve_withdrawal(
     withdrawal_id: int,
     admin_user_id: int,
 ):
+    """
+    Approve a pending withdrawal.
+
+    The selected wallet balance is deducted ONLY here.
+
+    Once approved, the withdrawal becomes APPROVED and
+    can later be marked COMPLETED after the actual payout.
+    """
+
+    # --------------------------------------------------------
+    # LOCK WITHDRAWAL
+    # --------------------------------------------------------
+
     withdrawal = db.scalar(
         select(Withdrawal)
         .where(
@@ -293,6 +458,10 @@ def approve_withdrawal(
             detail="Withdrawal not found.",
         )
 
+    # --------------------------------------------------------
+    # STATUS CHECK
+    # --------------------------------------------------------
+
     if withdrawal.status != "PENDING":
         raise HTTPException(
             status_code=400,
@@ -302,15 +471,90 @@ def approve_withdrawal(
             ),
         )
 
+    # --------------------------------------------------------
+    # ADMIN CHECK
+    # --------------------------------------------------------
+
+    admin_user = db.get(
+        User,
+        admin_user_id,
+    )
+
+    if not admin_user:
+        raise HTTPException(
+            status_code=404,
+            detail="Administrator not found.",
+        )
+
+    # --------------------------------------------------------
+    # USER
+    # --------------------------------------------------------
+
+    user = db.get(
+        User,
+        withdrawal.user_id,
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="Withdrawal owner not found.",
+        )
+
+    # --------------------------------------------------------
+    # WITHDRAWAL ACCOUNT
+    # --------------------------------------------------------
+
+    account = db.get(
+        WithdrawalAccount,
+        withdrawal.withdrawal_account_id,
+    )
+
+    if not account:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The withdrawal account associated "
+                "with this request no longer exists."
+            ),
+        )
+
+    if not account.is_active:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The withdrawal account is inactive."
+            ),
+        )
+
+    if not account.is_verified:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "The withdrawal account is no longer verified."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # AMOUNT
+    # --------------------------------------------------------
+
     amount = Decimal(
         str(withdrawal.amount)
     )
 
+    if amount <= Decimal("0.00"):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid withdrawal amount.",
+        )
+
     # --------------------------------------------------------
-    # DEBIT SELECTED BALANCE
+    # DEBIT BALANCE
     # --------------------------------------------------------
 
     try:
+
         if withdrawal.balance_type == "MAIN":
 
             debit_wallet(
@@ -319,7 +563,8 @@ def approve_withdrawal(
                 amount=amount,
                 transaction_type="WITHDRAWAL",
                 description=(
-                    f"Withdrawal {withdrawal.reference} "
+                    f"Withdrawal "
+                    f"{withdrawal.reference} "
                     f"from main balance."
                 ),
             )
@@ -331,7 +576,8 @@ def approve_withdrawal(
                 user_id=withdrawal.user_id,
                 amount=amount,
                 description=(
-                    f"Withdrawal {withdrawal.reference} "
+                    f"Withdrawal "
+                    f"{withdrawal.reference} "
                     f"from task balance."
                 ),
             )
@@ -343,7 +589,8 @@ def approve_withdrawal(
                 user_id=withdrawal.user_id,
                 amount=amount,
                 description=(
-                    f"Withdrawal {withdrawal.reference} "
+                    f"Withdrawal "
+                    f"{withdrawal.reference} "
                     f"from investment balance."
                 ),
             )
@@ -351,16 +598,25 @@ def approve_withdrawal(
         else:
             raise HTTPException(
                 status_code=400,
-                detail="Invalid withdrawal balance type.",
+                detail=(
+                    "Invalid withdrawal "
+                    "balance type."
+                ),
             )
 
         # ----------------------------------------------------
-        # APPROVE
+        # MARK APPROVED
         # ----------------------------------------------------
 
         withdrawal.status = "APPROVED"
-        withdrawal.reviewed_by = admin_user_id
-        withdrawal.reviewed_at = datetime.utcnow()
+
+        withdrawal.reviewed_by = (
+            admin_user_id
+        )
+
+        withdrawal.reviewed_at = (
+            datetime.utcnow()
+        )
 
         db.commit()
         db.refresh(withdrawal)
@@ -374,34 +630,21 @@ def approve_withdrawal(
         raise
 
     # --------------------------------------------------------
-    # USER EMAIL
-    # --------------------------------------------------------
-
-    user = db.get(
-        User,
-        withdrawal.user_id,
-    )
-
-    if user and user.email:
-        try:
-            send_withdrawal_approved_email(
-                to_email=user.email,
-                amount=withdrawal.amount,
-                withdrawal_reference=withdrawal.reference,
-                balance_type=withdrawal.balance_type,
-            )
-        except Exception:
-            pass
-
-    # --------------------------------------------------------
-    # ADMIN ALERT
+    # ADMIN APPROVAL EMAIL
     # --------------------------------------------------------
 
     try:
-        send_admin_withdrawal_approved_alert(
-            db=db,
-            withdrawal=withdrawal,
-        )
+
+        if user.email:
+            send_admin_withdrawal_approved_alert(
+                user_id=user.id,
+                user_email=user.email,
+                amount=withdrawal.amount,
+                withdrawal_reference=withdrawal.reference,
+                balance_type=withdrawal.balance_type,
+                approved_by=admin_user_id,
+            )
+
     except Exception:
         pass
 
@@ -418,6 +661,16 @@ def reject_withdrawal(
     admin_user_id: int,
     reason: str,
 ):
+    """
+    Reject a pending withdrawal.
+
+    No wallet balance is deducted.
+    """
+
+    # --------------------------------------------------------
+    # LOCK WITHDRAWAL
+    # --------------------------------------------------------
+
     withdrawal = db.scalar(
         select(Withdrawal)
         .where(
@@ -432,6 +685,10 @@ def reject_withdrawal(
             detail="Withdrawal not found.",
         )
 
+    # --------------------------------------------------------
+    # STATUS CHECK
+    # --------------------------------------------------------
+
     if withdrawal.status != "PENDING":
         raise HTTPException(
             status_code=400,
@@ -441,18 +698,83 @@ def reject_withdrawal(
             ),
         )
 
-    if not reason or not reason.strip():
+    # --------------------------------------------------------
+    # VALIDATE REASON
+    # --------------------------------------------------------
+
+    reason = (
+        str(reason).strip()
+        if reason is not None
+        else ""
+    )
+
+    if not reason:
         raise HTTPException(
             status_code=400,
             detail="Rejection reason is required.",
         )
 
+    if len(reason) > 1000:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Rejection reason cannot exceed "
+                "1000 characters."
+            ),
+        )
+
+    # --------------------------------------------------------
+    # ADMIN
+    # --------------------------------------------------------
+
+    admin_user = db.get(
+        User,
+        admin_user_id,
+    )
+
+    if not admin_user:
+        raise HTTPException(
+            status_code=404,
+            detail="Administrator not found.",
+        )
+
+    # --------------------------------------------------------
+    # USER
+    # --------------------------------------------------------
+
+    user = db.get(
+        User,
+        withdrawal.user_id,
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="Withdrawal owner not found.",
+        )
+
+    # --------------------------------------------------------
+    # UPDATE WITHDRAWAL
+    # --------------------------------------------------------
+
     withdrawal.status = "REJECTED"
-    withdrawal.reviewed_by = admin_user_id
-    withdrawal.reviewed_at = datetime.utcnow()
-    withdrawal.rejection_reason = reason.strip()
+
+    withdrawal.reviewed_by = (
+        admin_user_id
+    )
+
+    withdrawal.reviewed_at = (
+        datetime.utcnow()
+    )
+
+    withdrawal.rejection_reason = reason
+
+    # --------------------------------------------------------
+    # COMMIT
+    # --------------------------------------------------------
 
     try:
+
         db.commit()
         db.refresh(withdrawal)
 
@@ -461,34 +783,21 @@ def reject_withdrawal(
         raise
 
     # --------------------------------------------------------
-    # USER EMAIL
-    # --------------------------------------------------------
-
-    user = db.get(
-        User,
-        withdrawal.user_id,
-    )
-
-    if user and user.email:
-        try:
-            send_withdrawal_rejected_email(
-                to_email=user.email,
-                amount=withdrawal.amount,
-                withdrawal_reference=withdrawal.reference,
-                reason=withdrawal.rejection_reason,
-            )
-        except Exception:
-            pass
-
-    # --------------------------------------------------------
-    # ADMIN ALERT
+    # ADMIN REJECTION EMAIL
     # --------------------------------------------------------
 
     try:
-        send_admin_withdrawal_rejected_alert(
-            db=db,
-            withdrawal=withdrawal,
-        )
+
+        if user.email:
+            send_admin_withdrawal_rejected_alert(
+                user_id=user.id,
+                user_email=user.email,
+                amount=withdrawal.amount,
+                withdrawal_reference=withdrawal.reference,
+                reason=withdrawal.rejection_reason,
+                rejected_by=admin_user_id,
+            )
+
     except Exception:
         pass
 
@@ -504,6 +813,19 @@ def complete_withdrawal(
     withdrawal_id: int,
     admin_user_id: int,
 ):
+    """
+    Mark an approved withdrawal as completed.
+
+    IMPORTANT:
+    The balance was already deducted during approval.
+
+    This function MUST NOT deduct the balance again.
+    """
+
+    # --------------------------------------------------------
+    # LOCK WITHDRAWAL
+    # --------------------------------------------------------
+
     withdrawal = db.scalar(
         select(Withdrawal)
         .where(
@@ -518,6 +840,10 @@ def complete_withdrawal(
             detail="Withdrawal not found.",
         )
 
+    # --------------------------------------------------------
+    # STATUS CHECK
+    # --------------------------------------------------------
+
     if withdrawal.status != "APPROVED":
         raise HTTPException(
             status_code=400,
@@ -527,13 +853,56 @@ def complete_withdrawal(
             ),
         )
 
-    now = datetime.utcnow()
+    # --------------------------------------------------------
+    # ADMIN
+    # --------------------------------------------------------
+
+    admin_user = db.get(
+        User,
+        admin_user_id,
+    )
+
+    if not admin_user:
+        raise HTTPException(
+            status_code=404,
+            detail="Administrator not found.",
+        )
+
+    # --------------------------------------------------------
+    # USER
+    # --------------------------------------------------------
+
+    user = db.get(
+        User,
+        withdrawal.user_id,
+    )
+
+    if not user:
+        raise HTTPException(
+            status_code=404,
+            detail="Withdrawal owner not found.",
+        )
+
+    # --------------------------------------------------------
+    # COMPLETE
+    # --------------------------------------------------------
 
     withdrawal.status = "COMPLETED"
-    withdrawal.processed_by = admin_user_id
-    withdrawal.processed_at = now
+
+    withdrawal.processed_by = (
+        admin_user_id
+    )
+
+    withdrawal.processed_at = (
+        datetime.utcnow()
+    )
+
+    # --------------------------------------------------------
+    # COMMIT
+    # --------------------------------------------------------
 
     try:
+
         db.commit()
         db.refresh(withdrawal)
 
@@ -542,22 +911,21 @@ def complete_withdrawal(
         raise
 
     # --------------------------------------------------------
-    # USER EMAIL
+    # ADMIN COMPLETION EMAIL
     # --------------------------------------------------------
 
-    user = db.get(
-        User,
-        withdrawal.user_id,
-    )
+    try:
 
-    if user and user.email:
-        try:
-            send_withdrawal_completed_email(
-                to_email=user.email,
+        if user.email:
+            send_admin_withdrawal_completed_alert(
+                user_id=user.id,
+                user_email=user.email,
                 amount=withdrawal.amount,
                 withdrawal_reference=withdrawal.reference,
+                completed_by=admin_user_id,
             )
-        except Exception:
-            pass
+
+    except Exception:
+        pass
 
     return withdrawal

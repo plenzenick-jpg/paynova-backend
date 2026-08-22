@@ -10,33 +10,40 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class AdminTaskCreateRequest(BaseModel):
     title: str = Field(
+        ...,
         min_length=1,
         max_length=200,
     )
 
     description: str = Field(
+        ...,
         min_length=1,
     )
 
     category: str = Field(
+        ...,
         min_length=1,
         max_length=100,
     )
 
     tier: str = Field(
+        ...,
         min_length=1,
         max_length=50,
     )
 
     access_price: Decimal = Field(
+        default=Decimal("0.00"),
         ge=0,
     )
 
     reward: Decimal = Field(
+        ...,
         gt=0,
     )
 
     verification_type: str = Field(
+        default="PROOF",
         min_length=1,
         max_length=50,
     )
@@ -61,12 +68,12 @@ class AdminTaskCreateRequest(BaseModel):
 
     max_completions: int | None = Field(
         default=None,
-        ge=1,
+        gt=0,
     )
 
     claim_duration_minutes: int = Field(
         default=60,
-        ge=1,
+        gt=0,
     )
 
     allow_repeat: bool = False
@@ -83,7 +90,10 @@ class AdminTaskUpdateRequest(BaseModel):
         max_length=200,
     )
 
-    description: str | None = None
+    description: str | None = Field(
+        default=None,
+        min_length=1,
+    )
 
     category: str | None = Field(
         default=None,
@@ -133,19 +143,27 @@ class AdminTaskUpdateRequest(BaseModel):
 
     max_completions: int | None = Field(
         default=None,
-        ge=1,
+        gt=0,
     )
 
     claim_duration_minutes: int | None = Field(
         default=None,
-        ge=1,
+        gt=0,
     )
 
     allow_repeat: bool | None = None
 
 
 # ============================================================
-# TASK RESPONSE
+# TASK STATUS
+# ============================================================
+
+class AdminTaskStatusRequest(BaseModel):
+    is_active: bool
+
+
+# ============================================================
+# RESPONSE
 # ============================================================
 
 class AdminTaskResponse(BaseModel):
@@ -156,78 +174,29 @@ class AdminTaskResponse(BaseModel):
     id: int
 
     title: str
-
     description: str
-
     category: str
-
     tier: str
 
     access_price: Decimal
-
     reward: Decimal
 
     verification_type: str
-
     proof_required: bool
 
     proof_instructions: str | None
-
     verification_target: str | None
 
     task_url: str | None
-
     instructions: str | None
 
     is_active: bool
 
     max_completions: int | None
-
     completion_count: int
 
     claim_duration_minutes: int
-
     allow_repeat: bool
 
     created_at: datetime
-
     updated_at: datetime
-
-
-# ============================================================
-# REJECT TASK PROOF
-# ============================================================
-
-class RejectTaskProofRequest(BaseModel):
-    reason: str = Field(
-        min_length=1,
-        max_length=1000,
-    )
-
-
-# ============================================================
-# ADMIN TASK CLAIM
-# ============================================================
-
-class AdminTaskClaimResponse(BaseModel):
-    model_config = ConfigDict(
-        from_attributes=True,
-    )
-
-    id: int
-
-    user_id: int
-
-    task_id: int
-
-    status: str
-
-    reward: Decimal
-
-    reward_paid: bool
-
-    claimed_at: datetime
-
-    completed_at: datetime | None = None
-
-    verified_at: datetime | None = None

@@ -1,308 +1,354 @@
+from datetime import datetime
 from decimal import Decimal
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.transaction import Transaction
+from app.models.deposit import Deposit
+from app.models.withdrawal import Withdrawal
 from app.models.user import User
-from app.models.wallet import Wallet
-from app.services.wallet_service import create_transaction_reference
 
+from app.services.wallet_service import credit_wallet
 
-VALID_BALANCE_TYPES = {
-    "MAIN",
-    "TASK",
-    "INVESTMENT",
-}
+from app.services.withdrawal_service import (
+    approve_withdrawal,
+    reject_withdrawal,
+    complete_withdrawal,
+)
 
 
 # ============================================================
-# GET USER WALLET
+# ADMIN — DEPOSITS
 # ============================================================
 
-def get_admin_user_wallet(
+def get_admin_deposits(
     db: Session,
-    user_id: int,
+    status_filter: str | None = None,
 ):
-    user = db.scalar(
-        select(User).where(
-            User.id == user_id,
+    """
+    Return deposits for the admin wallet-management screen.
+    """
+
+    statement = (
+        select(Deposit)
+        .order_by(
+            Deposit.created_at.desc()
         )
     )
 
-    if not user:
-        raise HTTPException(
-            status_code=404,
-            detail="User not found.",
+    if status_filter:
+        statement = statement.where(
+            Deposit.status
+            == status_filter.upper()
         )
 
-    wallet = db.scalar(
-        select(Wallet).where(
-            Wallet.user_id == user_id,
+    return db.scalars(statement).all()
+
+
+# ============================================================
+# ADMIN — SINGLE DEPOSIT
+# ============================================================
+
+def get_admin_deposit(
+    db: Session,
+    deposit_id: int,
+):
+    deposit = db.scalar(
+        select(Deposit)
+        .where(
+            Deposit.id == deposit_id
         )
     )
 
-    if not wallet:
+    if not deposit:
         raise HTTPException(
-            status_code=404,
-            detail="User wallet not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Deposit not found.",
         )
 
-    return wallet
+    return deposit
 
 
 # ============================================================
-# GET BALANCE
+# APPROVE DEPOSIT
 # ============================================================
 
-def get_balance(
-    wallet: Wallet,
-    balance_type: str,
-) -> Decimal:
-    balance_type = balance_type.upper().strip()
+def approve_deposit(
+    db: Session,
+    deposit_id: int,
+    admin_user_id: int,
+    admin_note: str | None = None,
+):
+    """
+    Approve a pending deposit and credit the user's wallet.
 
-    if balance_type == "MAIN":
-        return Decimal(
-            str(wallet.main_balance or 0)
+    IMPORTANT:
+    The wallet is credited ONLY here.
+    """
+
+    deposit = db.scalar(
+        select(Deposit)
+        .where(
+            Deposit.id == deposit_id
+        )
+        .with_for_update()
+    )
+
+    if not deposit:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Deposit not found.",
         )
 
-    if balance_type == "TASK":
-        return Decimal(
-            str(wallet.task_balance or 0)
-        )
+    # --------------------------------------------------------
+    # PREVENT DUPLICATE APPROVAL
+    # --------------------------------------------------------
 
-    if balance_type == "INVESTMENT":
-        return Decimal(
-            str(wallet.investment_balance or 0)
-        )
-
-    raise HTTPException(
-        status_code=400,
-        detail={
-            "code": "INVALID_BALANCE_TYPE",
-            "message": (
-                "Balance type must be "
-                "MAIN, TASK, or INVESTMENT."
+    if deposit.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Deposit is already "
+                f"{deposit.status.lower()}."
             ),
-        },
+        )
+
+    amount = Decimal(
+        str(deposit.amount)
     )
 
-
-# ============================================================
-# SET BALANCE
-# ============================================================
-
-def set_balance(
-    wallet: Wallet,
-    balance_type: str,
-    amount: Decimal,
-):
-    balance_type = balance_type.upper().strip()
-
-    if balance_type == "MAIN":
-        wallet.main_balance = amount
-        wallet.available_balance = amount
-
-    elif balance_type == "TASK":
-        wallet.task_balance = amount
-
-    elif balance_type == "INVESTMENT":
-        wallet.investment_balance = amount
-
-    else:
+    if amount <= Decimal("0.00"):
         raise HTTPException(
-            status_code=400,
-            detail="Invalid balance type.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid deposit amount.",
         )
 
+    # --------------------------------------------------------
+    # CREDIT USER WALLET
+    # --------------------------------------------------------
+
+    try:
+        credit_wallet(
+            db=db,
+            user_id=deposit.user_id,
+            amount=amount,
+            transaction_type="DEPOSIT",
+            description=(
+                f"Deposit {deposit.reference} "
+                f"approved by administrator."
+            ),
+        )
+
+        # ----------------------------------------------------
+        # MARK DEPOSIT APPROVED
+        # ----------------------------------------------------
+
+        deposit.status = "APPROVED"
+        deposit.reviewed_by = admin_user_id
+        deposit.reviewed_at = datetime.utcnow()
+
+        if admin_note:
+            deposit.admin_note = admin_note.strip()
+
+        db.commit()
+        db.refresh(deposit)
+
+    except HTTPException:
+        db.rollback()
+        raise
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return deposit
+
 
 # ============================================================
-# MANUAL CREDIT
+# REJECT DEPOSIT
 # ============================================================
 
-def admin_credit_wallet(
+def reject_deposit(
     db: Session,
-    user_id: int,
-    amount: Decimal,
-    balance_type: str,
-    reason: str,
+    deposit_id: int,
     admin_user_id: int,
+    reason: str,
 ):
-    amount = Decimal(str(amount))
+    """
+    Reject a pending deposit.
 
-    if amount <= 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Credit amount must be greater than zero.",
-        )
+    Rejected deposits NEVER credit the wallet.
+    """
 
-    reason = reason.strip()
-
-    if not reason:
-        raise HTTPException(
-            status_code=400,
-            detail="A reason is required.",
-        )
-
-    balance_type = balance_type.upper().strip()
-
-    if balance_type not in VALID_BALANCE_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid balance type.",
-        )
-
-    wallet = db.scalar(
-        select(Wallet)
+    deposit = db.scalar(
+        select(Deposit)
         .where(
-            Wallet.user_id == user_id,
+            Deposit.id == deposit_id
         )
         .with_for_update()
     )
 
-    if not wallet:
+    if not deposit:
         raise HTTPException(
-            status_code=404,
-            detail="User wallet not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Deposit not found.",
         )
 
-    balance_before = get_balance(
-        wallet=wallet,
-        balance_type=balance_type,
-    )
-
-    balance_after = (
-        balance_before + amount
-    )
-
-    set_balance(
-        wallet=wallet,
-        balance_type=balance_type,
-        amount=balance_after,
-    )
-
-    transaction = Transaction(
-        user_id=user_id,
-        transaction_type="ADMIN_CREDIT",
-        amount=amount,
-        balance_before=balance_before,
-        balance_after=balance_after,
-        status="COMPLETED",
-        reference=create_transaction_reference(),
-        description=(
-            f"Admin credit ({balance_type}): "
-            f"{reason}. "
-            f"Admin ID: {admin_user_id}"
-        ),
-    )
-
-    db.add(transaction)
-
-    db.commit()
-    db.refresh(wallet)
-    db.refresh(transaction)
-
-    return wallet, transaction
-
-
-# ============================================================
-# MANUAL DEBIT
-# ============================================================
-
-def admin_debit_wallet(
-    db: Session,
-    user_id: int,
-    amount: Decimal,
-    balance_type: str,
-    reason: str,
-    admin_user_id: int,
-):
-    amount = Decimal(str(amount))
-
-    if amount <= 0:
+    if deposit.status != "PENDING":
         raise HTTPException(
-            status_code=400,
-            detail="Debit amount must be greater than zero.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Deposit is already "
+                f"{deposit.status.lower()}."
+            ),
         )
 
-    reason = reason.strip()
+    reason = (reason or "").strip()
 
     if not reason:
         raise HTTPException(
-            status_code=400,
-            detail="A reason is required.",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Rejection reason is required.",
         )
 
-    balance_type = balance_type.upper().strip()
+    # --------------------------------------------------------
+    # REJECT
+    # --------------------------------------------------------
 
-    if balance_type not in VALID_BALANCE_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid balance type.",
+    deposit.status = "REJECTED"
+    deposit.reviewed_by = admin_user_id
+    deposit.reviewed_at = datetime.utcnow()
+    deposit.admin_note = reason
+
+    try:
+        db.commit()
+        db.refresh(deposit)
+
+    except Exception:
+        db.rollback()
+        raise
+
+    return deposit
+
+
+# ============================================================
+# ADMIN — WITHDRAWALS
+# ============================================================
+
+def get_admin_withdrawals(
+    db: Session,
+    status_filter: str | None = None,
+):
+    """
+    Return withdrawals for admin wallet management.
+    """
+
+    statement = (
+        select(Withdrawal)
+        .order_by(
+            Withdrawal.created_at.desc()
+        )
+    )
+
+    if status_filter:
+        statement = statement.where(
+            Withdrawal.status
+            == status_filter.upper()
         )
 
-    wallet = db.scalar(
-        select(Wallet)
+    return db.scalars(statement).all()
+
+
+# ============================================================
+# ADMIN — SINGLE WITHDRAWAL
+# ============================================================
+
+def get_admin_withdrawal(
+    db: Session,
+    withdrawal_id: int,
+):
+    withdrawal = db.scalar(
+        select(Withdrawal)
         .where(
-            Wallet.user_id == user_id,
+            Withdrawal.id == withdrawal_id
         )
-        .with_for_update()
     )
 
-    if not wallet:
+    if not withdrawal:
         raise HTTPException(
-            status_code=404,
-            detail="User wallet not found.",
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Withdrawal not found.",
         )
 
-    balance_before = get_balance(
-        wallet=wallet,
-        balance_type=balance_type,
+    return withdrawal
+
+
+# ============================================================
+# APPROVE WITHDRAWAL
+# ============================================================
+
+def admin_approve_withdrawal(
+    db: Session,
+    withdrawal_id: int,
+    admin_user_id: int,
+):
+    """
+    Approve a withdrawal.
+
+    The existing withdrawal service performs the balance
+    deduction and records the approval.
+    """
+
+    return approve_withdrawal(
+        db=db,
+        withdrawal_id=withdrawal_id,
+        admin_user_id=admin_user_id,
     )
 
-    if balance_before < amount:
-        raise HTTPException(
-            status_code=400,
-            detail={
-                "code": "INSUFFICIENT_BALANCE",
-                "message": (
-                    "User does not have enough "
-                    "funds for this debit."
-                ),
-                "available": float(balance_before),
-            },
-        )
 
-    balance_after = (
-        balance_before - amount
+# ============================================================
+# REJECT WITHDRAWAL
+# ============================================================
+
+def admin_reject_withdrawal(
+    db: Session,
+    withdrawal_id: int,
+    admin_user_id: int,
+    reason: str,
+):
+    """
+    Reject a pending withdrawal.
+
+    Since the current withdrawal flow does not deduct the
+    user's balance until approval, rejection requires no
+    balance refund.
+    """
+
+    return reject_withdrawal(
+        db=db,
+        withdrawal_id=withdrawal_id,
+        admin_user_id=admin_user_id,
+        reason=reason,
     )
 
-    set_balance(
-        wallet=wallet,
-        balance_type=balance_type,
-        amount=balance_after,
+
+# ============================================================
+# COMPLETE WITHDRAWAL
+# ============================================================
+
+def admin_complete_withdrawal(
+    db: Session,
+    withdrawal_id: int,
+    admin_user_id: int,
+):
+    """
+    Mark an approved withdrawal as completed after the
+    administrator has actually processed the payout.
+    """
+
+    return complete_withdrawal(
+        db=db,
+        withdrawal_id=withdrawal_id,
+        admin_user_id=admin_user_id,
     )
-
-    transaction = Transaction(
-        user_id=user_id,
-        transaction_type="ADMIN_DEBIT",
-        amount=amount,
-        balance_before=balance_before,
-        balance_after=balance_after,
-        status="COMPLETED",
-        reference=create_transaction_reference(),
-        description=(
-            f"Admin debit ({balance_type}): "
-            f"{reason}. "
-            f"Admin ID: {admin_user_id}"
-        ),
-    )
-
-    db.add(transaction)
-
-    db.commit()
-    db.refresh(wallet)
-    db.refresh(transaction)
-
-    return wallet, transaction

@@ -1,23 +1,24 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.roles import require_role
+from app.core.dependencies import get_current_admin
 
 from app.models.user import User
 
 from app.schemas.admin_investment import (
+    AdminInvestmentPlanCreateRequest,
     AdminInvestmentPlanResponse,
-    AdminInvestmentResponse,
+    AdminInvestmentPlanStatusRequest,
+    AdminInvestmentPlanUpdateRequest,
 )
 
 from app.services.admin_investment_service import (
-    get_investment_plans,
+    create_investment_plan,
+    get_all_investment_plans,
     get_investment_plan,
-    activate_investment_plan,
-    deactivate_investment_plan,
-    get_admin_investments,
-    get_admin_investment,
+    set_investment_plan_status,
+    update_investment_plan,
 )
 
 
@@ -28,130 +29,101 @@ router = APIRouter(
 
 
 # ============================================================
-# INVESTMENT PLANS
+# GET ALL INVESTMENT PLANS
 # ============================================================
+
 
 @router.get(
     "/plans",
-    response_model=list[
-        AdminInvestmentPlanResponse
-    ],
+    response_model=list[AdminInvestmentPlanResponse],
 )
-def investment_plans(
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+def admin_get_investment_plans(
     db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
 ):
-    return get_investment_plans(
-        db=db,
-    )
+    return get_all_investment_plans(db)
 
 
 # ============================================================
-# SINGLE PLAN
+# GET SINGLE INVESTMENT PLAN
 # ============================================================
+
 
 @router.get(
     "/plans/{plan_id}",
     response_model=AdminInvestmentPlanResponse,
 )
-def investment_plan(
+def admin_get_investment_plan(
     plan_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
     db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
 ):
     return get_investment_plan(
-        db=db,
-        plan_id=plan_id,
+        db,
+        plan_id,
     )
 
 
 # ============================================================
-# ACTIVATE PLAN
+# CREATE INVESTMENT PLAN
 # ============================================================
+
 
 @router.post(
-    "/plans/{plan_id}/activate",
+    "/plans",
+    response_model=AdminInvestmentPlanResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def admin_create_investment_plan(
+    data: AdminInvestmentPlanCreateRequest,
+    db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
+):
+    return create_investment_plan(
+        db,
+        data,
+    )
+
+
+# ============================================================
+# UPDATE INVESTMENT PLAN
+# ============================================================
+
+
+@router.patch(
+    "/plans/{plan_id}",
     response_model=AdminInvestmentPlanResponse,
 )
-def activate_plan(
+def admin_update_investment_plan(
     plan_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+    data: AdminInvestmentPlanUpdateRequest,
     db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
 ):
-    return activate_investment_plan(
-        db=db,
-        plan_id=plan_id,
+    return update_investment_plan(
+        db,
+        plan_id,
+        data,
     )
 
 
 # ============================================================
-# DEACTIVATE PLAN
+# ACTIVATE / DEACTIVATE INVESTMENT PLAN
 # ============================================================
 
-@router.post(
-    "/plans/{plan_id}/deactivate",
+
+@router.patch(
+    "/plans/{plan_id}/status",
     response_model=AdminInvestmentPlanResponse,
 )
-def deactivate_plan(
+def admin_set_investment_plan_status(
     plan_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
+    data: AdminInvestmentPlanStatusRequest,
     db: Session = Depends(get_db),
+    current_admin: User = Depends(get_current_admin),
 ):
-    return deactivate_investment_plan(
-        db=db,
-        plan_id=plan_id,
-    )
-
-
-# ============================================================
-# ALL USER INVESTMENTS
-# ============================================================
-
-@router.get(
-    "",
-    response_model=list[AdminInvestmentResponse],
-)
-def investments(
-    user_id: int | None = None,
-    plan_id: int | None = None,
-    status: str | None = None,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
-    db: Session = Depends(get_db),
-):
-    return get_admin_investments(
-        db=db,
-        user_id=user_id,
-        plan_id=plan_id,
-        status=status,
-    )
-
-
-# ============================================================
-# SINGLE INVESTMENT
-# ============================================================
-
-@router.get(
-    "/{investment_id}",
-    response_model=AdminInvestmentResponse,
-)
-def investment_details(
-    investment_id: int,
-    current_user: User = Depends(
-        require_role("OWNER", "ADMIN")
-    ),
-    db: Session = Depends(get_db),
-):
-    return get_admin_investment(
-        db=db,
-        investment_id=investment_id,
+    return set_investment_plan_status(
+        db,
+        plan_id,
+        data.is_active,
     )

@@ -1,53 +1,49 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
-# ============================================================
+# =========================================================
+# CREATE DEPOSIT
+# =========================================================
+
+class DepositCreateRequest(BaseModel):
+    amount: Decimal = Field(
+        gt=0,
+        max_digits=15,
+        decimal_places=2,
+    )
+
+    payment_reference: str | None = Field(
+        default=None,
+        max_length=150,
+    )
+
+
+# =========================================================
 # DEPOSIT ACCOUNT
-# ============================================================
+# =========================================================
 
 class DepositAccountResponse(BaseModel):
     bank_name: str
     account_name: str
     account_number: str
+    active: bool = True
 
 
-# ============================================================
-# CREATE DEPOSIT
-# ============================================================
-
-class DepositCreateRequest(BaseModel):
-    amount: Decimal = Field(
-        ...,
-        gt=700,
-        description="Deposit amount. Minimum ₦700.",
-    )
-
-
-# ============================================================
-# CONFIRM PAYMENT
-# ============================================================
-
-class DepositConfirmRequest(BaseModel):
-    payment_reference: str = Field(
-        ...,
-        min_length=1,
-        max_length=150,
-    )
-
-
-# ============================================================
+# =========================================================
 # DEPOSIT RESPONSE
-# ============================================================
+# =========================================================
 
 class DepositResponse(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True,
+    )
+
     id: int
     user_id: int
-
     amount: Decimal
-
     status: str
     reference: str
 
@@ -58,15 +54,27 @@ class DepositResponse(BaseModel):
     account_number: str
 
     admin_note: str | None
-
     reviewed_at: datetime | None
+    reviewed_by: int | None
 
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True,
-    }
+
+# =========================================================
+# DEPOSIT LIST
+# =========================================================
+
+class DepositListResponse(BaseModel):
+    items: list[DepositResponse]
+
+
+# =========================================================
+# ADMIN REVIEW
+# =========================================================
 
 class DepositReviewRequest(BaseModel):
-    admin_note: str | None = None
+    admin_note: str | None = Field(
+        default=None,
+        max_length=1000,
+    )

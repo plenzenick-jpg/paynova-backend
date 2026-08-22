@@ -36,6 +36,7 @@ from app.routers.referrals import (
 from app.routers.admin_statistics import (
     router as admin_statistics_router,
 )
+from app.routers.admin_settings import router as admin_settings_router
 from app.routers.support import router as support_router
 from app.routers.admin_support import router as admin_support_router
 
@@ -61,6 +62,7 @@ from app.services.investment_scheduler import (
     start_investment_scheduler,
     stop_investment_scheduler,
 )
+from app.routers.notifications import router as notifications_router
 from app.services.settings_service import (
     initialize_default_settings,
 )
@@ -75,7 +77,9 @@ from app.routers.admin_deposits import router as admin_deposits_router
 from app.workers.investment_worker import investment_worker
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-
+from app.routers.admin_deposit_account import (
+    router as admin_deposit_account_router,
+)
 from app.core.exceptions import PayNovaException
 from app.core.error_handlers import (
     paynova_exception_handler,
@@ -283,11 +287,18 @@ app.include_router(admin_task_proofs_router)
 app.include_router(
     admin_task_access_router,
 )
-
+app.include_router(admin_settings_router)
+app.include_router(
+    notifications_router,
+    prefix="/api",
+)
 app.include_router(support_router)
 app.include_router(admin_support_router)
 app.include_router(
     task_proofs_router,
+)
+app.include_router(
+    admin_deposit_account_router
 )
 app.include_router(
     referrals_router,

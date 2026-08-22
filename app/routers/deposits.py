@@ -1,4 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+)
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -21,6 +26,10 @@ from app.services.deposit_service import (
     get_user_deposit,
 )
 
+from app.services.admin_alert_service import (
+    send_admin_deposit_alert,
+)
+
 
 router = APIRouter(
     prefix="/deposits",
@@ -36,18 +45,59 @@ router = APIRouter(
     "/account",
     response_model=DepositAccountResponse,
 )
-def get_deposit_account_endpoint(
-    current_user: User = Depends(get_current_user),
+def get_deposit_account_for_user(
+    current_user: User = Depends(
+        get_current_user
+    ),
     db: Session = Depends(get_db),
 ):
     """
-    Return the bank account configured by the admin
-    for wallet deposits.
+    Return the currently active deposit account
+    configured by the administrator.
     """
 
-    return get_deposit_account(
+    account = get_deposit_account(
         db=db,
     )
+
+    if account is None:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "Deposit account is currently "
+                "unavailable. Please try again later."
+            ),
+        )
+
+    return account
+
+
+# ============================================================
+# SAFE ADMIN DEPOSIT ALERT
+# ============================================================
+
+def _send_deposit_alert_safely(
+    user_id: int,
+    user_email: str,
+    amount,
+    deposit_reference: str,
+):
+    """
+    Send the admin deposit notification without allowing
+    email failure to affect the deposit request.
+    """
+
+    try:
+        send_admin_deposit_alert(
+            user_id=user_id,
+            user_email=user_email,
+            amount=amount,
+            deposit_reference=deposit_reference,
+        )
+
+    except Exception:
+        # Email is non-critical.
+        pass
 
 
 # ============================================================
@@ -60,20 +110,39 @@ def get_deposit_account_endpoint(
 )
 def create_deposit_endpoint(
     data: DepositCreateRequest,
-    current_user: User = Depends(get_current_user),
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(
+        get_current_user
+    ),
     db: Session = Depends(get_db),
 ):
     """
     Create a new pending deposit request.
 
-    The wallet is NOT credited here.
+    The deposit is committed first.
+
+    The administrative email is then sent in the background.
     """
 
-    return create_deposit(
+    deposit = create_deposit(
         db=db,
         user_id=current_user.id,
         amount=data.amount,
     )
+
+    # --------------------------------------------------------
+    # ADMIN EMAIL
+    # --------------------------------------------------------
+
+    background_tasks.add_task(
+        _send_deposit_alert_safely,
+        current_user.id,
+        current_user.email,
+        deposit.amount,
+        deposit.reference,
+    )
+
+    return deposit
 
 
 # ============================================================
@@ -87,13 +156,16 @@ def create_deposit_endpoint(
 def confirm_deposit_endpoint(
     deposit_id: int,
     data: DepositConfirmRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(
+        get_current_user
+    ),
     db: Session = Depends(get_db),
 ):
     """
     Tell PayNova that the user has made the transfer.
 
-    This does NOT approve the deposit.
+    This does NOT approve the deposit
+    or credit the wallet.
     """
 
     return confirm_deposit(
@@ -113,7 +185,9 @@ def confirm_deposit_endpoint(
     response_model=list[DepositResponse],
 )
 def get_my_deposits(
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(
+        get_current_user
+    ),
     db: Session = Depends(get_db),
 ):
     return get_user_deposits(
@@ -132,7 +206,9 @@ def get_my_deposits(
 )
 def get_my_deposit(
     deposit_id: int,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(
+        get_current_user
+    ),
     db: Session = Depends(get_db),
 ):
     return get_user_deposit(

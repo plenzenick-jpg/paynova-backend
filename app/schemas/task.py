@@ -14,8 +14,10 @@ class TaskResponse(BaseModel):
     )
 
     id: int
+
     title: str
     description: str
+
     category: str
     tier: str
 
@@ -27,6 +29,8 @@ class TaskResponse(BaseModel):
     proof_required: bool
     proof_instructions: str | None
 
+    verification_target: str | None
+
     task_url: str | None
     instructions: str | None
 
@@ -36,9 +40,9 @@ class TaskResponse(BaseModel):
     completion_count: int
 
     claim_duration_minutes: int
+    allow_repeat: bool
 
     created_at: datetime
-
 
 # ============================================================
 # TASK CLAIM RESPONSE
@@ -77,6 +81,10 @@ class TaskClaimResponse(BaseModel):
 # TASK MARKETPLACE RESPONSE
 # ============================================================
 
+# ============================================================
+# TASK MARKETPLACE RESPONSE
+# ============================================================
+
 class TaskMarketplaceResponse(BaseModel):
     is_open: bool
 
@@ -88,8 +96,15 @@ class TaskMarketplaceResponse(BaseModel):
     completed_today: int
     daily_limit: int
 
-    tasks: list[TaskResponse]
+    # Task Access
+    has_task_access: bool
+    active_plan: TaskAccessPlanResponse | None
 
+    # Available plans
+    plans: list[TaskAccessPlanResponse]
+
+    # Available tasks
+    tasks: list[TaskResponse]
 
 # ============================================================
 # CLAIM RESPONSE
@@ -141,3 +156,20 @@ class TaskProofSubmissionResponse(BaseModel):
     message: str
     proof: TaskProofResponse
     claim: TaskClaimResponse
+
+# ============================================================
+# TASK ACCESS PLAN RESPONSE
+# ============================================================
+
+class TaskAccessPlanResponse(BaseModel):
+    model_config = ConfigDict(
+        from_attributes=True
+    )
+
+    id: int
+    name: str
+    tier: str
+    price: Decimal
+    description: str | None
+    is_active: bool
+    created_at: datetime

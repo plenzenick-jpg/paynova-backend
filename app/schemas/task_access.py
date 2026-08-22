@@ -15,9 +15,9 @@ class TaskAccessPlanResponse(BaseModel):
 
     id: int
     name: str
-    description: str | None = None
+    tier: str
     price: Decimal
-    duration_days: int
+    description: str | None = None
     is_active: bool
     created_at: datetime
 

@@ -1,17 +1,21 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.database import get_db
 from app.core.roles import require_role
-from app.core.security import create_access_token, hash_password
+from app.core.security import hash_password
 
 from app.models.user import User
+
+from app.schemas.admin import (
+    CreateAdminRequest,
+    CreateAdminResponse,
+)
 
 from app.schemas.admin_dashboard import (
     AdminDashboardResponse,
 )
-from app.schemas.admin import CreateAdminResponse
+
 from app.schemas.admin_user import (
     AdminUserDetailsResponse,
     AdminUserListResponse,
@@ -28,7 +32,15 @@ from app.services.admin_user_service import (
     get_admin_users,
     get_user_details,
 )
+from app.schemas.deposit_account import (
+    DepositAccountResponse,
+    DepositAccountUpdateRequest,
+)
 
+from app.services.deposit_account_service import (
+    get_deposit_account,
+    update_deposit_account,
+)
 
 router = APIRouter(
     prefix="/admin",
@@ -57,6 +69,7 @@ def admin_dashboard(
 
 # ============================================================
 # CREATE ADMIN
+# OWNER ONLY
 # ============================================================
 
 @router.post(
@@ -74,19 +87,14 @@ def create_admin(
 
     existing_user = (
         db.query(User)
-        .filter(
-            User.email == email
-        )
+        .filter(User.email == email)
         .first()
     )
 
     if existing_user:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "A user with this email "
-                "already exists."
-            ),
+            detail="A user with this email already exists.",
         )
 
     admin = User(
@@ -109,6 +117,7 @@ def create_admin(
         "message": "Admin created successfully.",
         "admin": admin,
     }
+
 
 # ============================================================
 # GET ALL USERS
@@ -210,3 +219,86 @@ def deactivate_user_account(
         "message": "User account deactivated successfully.",
         "user": user,
     }
+
+# ============================================================
+# DEPOSIT ACCOUNT SETTINGS
+# ============================================================
+
+@router.get(
+    "/deposit-account",
+    response_model=DepositAccountResponse | None,
+)
+def admin_get_deposit_account(
+    current_user: User = Depends(
+        require_role("OWNER", "ADMIN")
+    ),
+    db: Session = Depends(get_db),
+):
+    return get_deposit_account(db)
+
+
+@router.put(
+    "/deposit-account",
+    response_model=DepositAccountResponse,
+)
+def admin_update_deposit_account(
+    data: DepositAccountUpdateRequest,
+    current_user: User = Depends(
+        require_role("OWNER", "ADMIN")
+    ),
+    db: Session = Depends(get_db),
+):
+    return update_deposit_account(
+        db=db,
+        data=data,
+    )
+
+# ============================================================
+# SYSTEM SETTINGS
+# ============================================================
+
+@router.get(
+    "/settings",
+    response_model=SystemSettingsResponse,
+)
+def get_admin_settings(
+    current_user: User = Depends(
+        require_role("OWNER", "ADMIN")
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Return the current PayNova system configuration.
+    """
+
+    return get_system_settings(
+        db=db,
+    )
+
+
+# ============================================================
+# UPDATE SYSTEM SETTINGS
+# ============================================================
+
+@router.patch(
+    "/settings",
+    response_model=SystemSettingsResponse,
+)
+def update_admin_settings(
+    data: SystemSettingsUpdateRequest,
+    current_user: User = Depends(
+        require_role("OWNER", "ADMIN")
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Update PayNova system configuration.
+
+    Only fields included in the request are changed.
+    """
+
+    return update_system_settings(
+        db=db,
+        data=data,
+        admin_user_id=current_user.id,
+    )
