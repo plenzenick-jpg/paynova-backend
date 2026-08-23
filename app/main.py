@@ -62,7 +62,6 @@ from app.services.investment_scheduler import (
     start_investment_scheduler,
     stop_investment_scheduler,
 )
-from app.routers.notifications import router as notifications_router
 from app.services.system_settings_service import (
     initialize_default_settings,
 )
@@ -303,7 +302,6 @@ app.include_router(
 app.include_router(
     referrals_router,
 )
-app.include_router(notifications_router)
 app.include_router(
     admin_users_router,
 )
